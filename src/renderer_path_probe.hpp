@@ -1,0 +1,10 @@
+#pragma once
+void installRendererPathProbe();
+void pollRendererPathProbe();
+struct ID3D12CommandQueue;
+void retryNativeStereoAfterPresent(ID3D12CommandQueue*);
+void requestNativeStereoConfigurationRetry();
+bool nativeStereoRequested();
+bool nativeStereoPresentationConfigured();
+bool nativeStereoPresentationRequested();
+bool nativeTemporalComparisonActive();

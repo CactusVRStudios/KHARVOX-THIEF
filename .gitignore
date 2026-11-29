@@ -1,0 +1,24 @@
+# Public project files are explicitly selected.
+*
+!/.gitignore
+!/README.md
+!/CMakeLists.txt
+
+!/src/
+!/src/*.cpp
+!/src/*.hpp
+!/src/*.def
+!/src/launcher/
+!/src/launcher/*.cs
+
+!/tools/
+!/tools/*.cpp
+!/tools/*.hpp
+
+!/assets/
+!/assets/branding/
+!/assets/branding/kharvox-thief-banner.png
+!/assets/branding/ko-fi-support.png
+!/assets/controller-panels/
+!/assets/controller-panels/left-controller.png
+!/assets/controller-panels/right-controller.png

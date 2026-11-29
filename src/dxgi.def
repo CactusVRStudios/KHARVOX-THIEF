@@ -1,0 +1,7 @@
+LIBRARY dxgi
+EXPORTS
+ CreateDXGIFactory=ThiefCreateDXGIFactory
+ CreateDXGIFactory1=ThiefCreateDXGIFactory1
+ CreateDXGIFactory2=ThiefCreateDXGIFactory2
+ DXGIGetDebugInterface1=ThiefDXGIGetDebugInterface1
+ DXGIDeclareAdapterRemovalSupport=ThiefDXGIDeclareAdapterRemovalSupport

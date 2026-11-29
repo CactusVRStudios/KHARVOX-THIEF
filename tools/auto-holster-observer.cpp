@@ -1,0 +1,75 @@
+// Bounded diagnostic: hardware execution breakpoint only. No game code/data
+// writes or function calls. Original debug registers restored before detach.
+#include <windows.h>
+#include <tlhelp32.h>
+#include <map>
+#include <cstdio>
+#include <cstdlib>
+#include <share.h>
+struct Thread { HANDLE handle{}; CONTEXT saved{}; };
+int wmain(int argc,wchar_t** argv){
+ if(argc!=5)return 2;
+ const auto watch=_wcstoui64(argv[4],nullptr,16);
+ const DWORD pid=wcstoul(argv[1],nullptr,10);const auto base=_wcstoui64(argv[2],nullptr,16);
+ HANDLE process=OpenProcess(PROCESS_VM_READ|PROCESS_QUERY_INFORMATION,FALSE,pid);if(!process)return 3;
+ FILE* out{};out=_wfsopen(argv[3],L"w",_SH_DENYNO);if(!out){CloseHandle(process);return 4;}
+ if(!DebugActiveProcess(pid)){fclose(out);CloseHandle(process);return 5;}
+ DebugSetProcessKillOnExit(FALSE);std::map<DWORD,Thread> threads;
+ auto read=[&](ULONG64 ptr,void* dst,size_t size){SIZE_T got{};return ReadProcessMemory(process,(void*)ptr,dst,size,&got)&&got==size;};
+ auto arm=[&](DWORD tid){
+  if(threads.count(tid))return;
+  Thread t;t.handle=OpenThread(THREAD_GET_CONTEXT|THREAD_SET_CONTEXT|THREAD_SUSPEND_RESUME,FALSE,tid);if(!t.handle)return;
+  t.saved.ContextFlags=CONTEXT_DEBUG_REGISTERS;
+  if(!GetThreadContext(t.handle,&t.saved)||(t.saved.Dr7&0xff)){CloseHandle(t.handle);return;}
+  CONTEXT c=t.saved;c.Dr0=base+0x1017700;c.Dr1=0;c.Dr2=0;c.Dr3=0;c.Dr6=0;c.Dr7=0x1;
+  if(!SetThreadContext(t.handle,&c)){CloseHandle(t.handle);return;}threads.emplace(tid,t);
+ };
+ bool initial=true,exited=false;unsigned hits[3]{};const auto end=GetTickCount64()+60000;
+ fprintf(out,"{\"attachedPid\":%lu,\"base\":\"%llx\"}\n",pid,base);fflush(out);
+ while(!exited&&GetTickCount64()<end){
+  DEBUG_EVENT e{};if(!WaitForDebugEvent(&e,100))continue;DWORD status=DBG_CONTINUE;
+  if(e.dwDebugEventCode==CREATE_PROCESS_DEBUG_EVENT){if(e.u.CreateProcessInfo.hFile)CloseHandle(e.u.CreateProcessInfo.hFile);}
+  else if(e.dwDebugEventCode==LOAD_DLL_DEBUG_EVENT){if(e.u.LoadDll.hFile)CloseHandle(e.u.LoadDll.hFile);}
+  else if(e.dwDebugEventCode==CREATE_THREAD_DEBUG_EVENT&&!initial)arm(e.dwThreadId);
+  else if(e.dwDebugEventCode==EXIT_THREAD_DEBUG_EVENT){auto it=threads.find(e.dwThreadId);if(it!=threads.end()){CloseHandle(it->second.handle);threads.erase(it);}}
+  else if(e.dwDebugEventCode==EXIT_PROCESS_DEBUG_EVENT)exited=true;
+  else if(e.dwDebugEventCode==EXCEPTION_DEBUG_EVENT){
+   status=DBG_EXCEPTION_NOT_HANDLED;const auto code=e.u.Exception.ExceptionRecord.ExceptionCode;
+   if(initial&&code==EXCEPTION_BREAKPOINT){
+    initial=false;status=DBG_CONTINUE;HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);THREADENTRY32 entry{sizeof(entry)};
+    if(snapshot!=INVALID_HANDLE_VALUE){if(Thread32First(snapshot,&entry))do{if(entry.th32OwnerProcessID==pid)arm(entry.th32ThreadID);}while(Thread32Next(snapshot,&entry));CloseHandle(snapshot);}
+    fprintf(out,"{\"armedThreads\":%zu,\"tick\":%llu}\n",threads.size(),GetTickCount64());fflush(out);
+   }else if(code==EXCEPTION_SINGLE_STEP&&threads.count(e.dwThreadId)){
+    auto& t=threads[e.dwThreadId];CONTEXT c{};c.ContextFlags=CONTEXT_FULL|CONTEXT_DEBUG_REGISTERS;
+    if(GetThreadContext(t.handle,&c)){
+     int slot=c.Rip==base+0x1017700?0:-1;
+     if(slot>=0){
+
+      unsigned char value{};ULONG64 stack[384]{};read(c.Rcx+0x18,&value,1);read(c.Rsp,stack,sizeof(stack));
+      auto ptr=[&](ULONG64 at){ULONG64 p{};read(at,&p,8);return p;};
+      const auto manager=ptr(ptr(base+0x68af530)+8),player=ptr(ptr(manager+0x3c0)+8),weapon=ptr(ptr(ptr(player+0x1b90)+0x30)+8);
+      const bool selected=c.Rcx==ptr(player+0x1b28)&&int(c.Rdx)==-1;
+      if(selected){++hits[slot];
+      fprintf(out,"{\"rip\":\"%llx\",\"value\":%u,\"rcx\":\"%llx\",\"rdx\":\"%llx\",\"rbx\":\"%llx\",\"rsi\":\"%llx\",\"rdi\":\"%llx\",\"r8\":\"%llx\",\"r9\":\"%llx\",\"r14\":\"%llx\",\"r15\":\"%llx\",\"stack\":[",c.Rip-base,value,c.Rcx,c.Rdx,c.Rbx,c.Rsi,c.Rdi,c.R8,c.R9,c.R14,c.R15);
+      for(int i=0;i<384;++i)fprintf(out,"%s\"%llx\"",i?",":"",stack[i]);fprintf(out,"]}\n");fflush(out);
+      // At most twelve samples per site; don't repeatedly stop the game.
+      if(hits[slot]>=2)c.Dr7&=~(3ull<<(slot*2));
+      }
+      c.Dr6=0;c.EFlags|=0x10000;SetThreadContext(t.handle,&c);status=DBG_CONTINUE;
+     }
+    }
+   }
+  }
+  ContinueDebugEvent(e.dwProcessId,e.dwThreadId,status);
+  if(hits[0]>=2)break;
+ }
+ // Suspend each owned thread while restoring only the registers we changed.
+ for(auto& [tid,t]:threads){if(!exited&&SuspendThread(t.handle)!=DWORD(-1)){t.saved.ContextFlags=CONTEXT_DEBUG_REGISTERS;SetThreadContext(t.handle,&t.saved);ResumeThread(t.handle);}CloseHandle(t.handle);}
+ if(!exited)DebugActiveProcessStop(pid);
+ fprintf(out,"{\"detached\":true,\"tick\":%llu,\"hits\":[%u,%u,%u]}\n",GetTickCount64(),hits[0],hits[1],hits[2]);fclose(out);CloseHandle(process);return 0;
+}
+
+
+
+
+
