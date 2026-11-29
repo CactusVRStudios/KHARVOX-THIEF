@@ -1,6 +1,7 @@
 #pragma once
 #include <openxr/openxr.h>
 #include <array>
+#include "cinema_gamepad.hpp"
 #include <string>
 #include <vector>
 
@@ -12,6 +13,12 @@ class CracktroInput {
  std::array<bool,256> keys{};
  std::array<unsigned,4> pads{};
  bool desktopSampled{};
+ XrPath frameProfile{},frameHands[2]{};
+ std::array<XrAction,4> frameAxes{};
+ PFN_xrGetCurrentInteractionProfile currentProfile{};
+ PFN_xrGetActionStateVector2f readStick{};
+ PFN_xrGetActionStateFloat readFloat{};
+ CinemaPadState frameInput;
  XrSession session{};
  XrActionSet set{};
  PFN_xrSyncActions sync{};
@@ -20,6 +27,7 @@ class CracktroInput {
 public:
  void attach(PFN_xrGetInstanceProcAddr,XrInstance,XrSession);
  bool pressed(bool focused);
+ bool frameGamepad(bool focused,XINPUT_STATE& out);
  ~CracktroInput();
 };
 }

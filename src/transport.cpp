@@ -16,6 +16,7 @@
 #include "cinema_trace.hpp"
 #include "cinema_room.hpp"
 #include "room_bootstrap.hpp"
+#include "cinema_room_client.hpp"
 #include "scene_state.hpp"
 #include "menu_pointer_policy.hpp"
 #include "camera_hook.hpp"
@@ -140,23 +141,6 @@ void capture(IDXGISwapChain* swap,ID3D12CommandQueue* queue) {
    (pair->eyes[0].beforeTemporal||pair->eyes[0].historyIdentity);
   static const bool desktopMirror=thief::alphaFlag("THIEF_DESKTOP_MIRROR",true);
   static bool mirrorOptionReported{};if(!mirrorOptionReported){mirrorOptionReported=true;logf("desktop left-eye mirror enabled=%d; output pass only, no third world render",desktopMirror);}
-  if(validPair&&desktopMirror){
-   auto source=pair->eyes[0].color.Get();auto eyeSize=source->GetDesc();
-   if(eyeSize.Width&&eyeSize.Height){
-    const auto& color=pair->eyes[0];
-    if(!slot->mirrorReady||slot->mirrorHdr!=color.linearHdr||slot->mirrorLinear!=color.tonemappedLinear){
-     slot->mirror.initialize(t.device.Get(),desc.Format,color.linearHdr,color.tonemappedLinear,true,!color.linearHdr&&!color.tonemappedLinear);
-     slot->mirrorReady=true;slot->mirrorHdr=color.linearHdr;slot->mirrorLinear=color.tonemappedLinear;
-    }
-    slot->mirrorPair=pair; // Keep immutable left eye alive until this slot retires.
-    D3D12_RESOURCE_BARRIER mb[]{barrier(source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),barrier(back.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET)};
-    thief::imageBarrier(slot->list.Get(),mb[0]);slot->list->ResourceBarrier(1,mb+1);
-    slot->mirror.record(t.device.Get(),slot->list.Get(),source,back.Get(),desc.Format,t.width,t.height);
-    for(auto& b:mb)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
-    thief::imageBarrier(slot->list.Get(),mb[0]);slot->list->ResourceBarrier(1,mb+1);
-    static bool reported{};if(!reported){logf("desktop mirror: immutable left eye, perEyeTAA=%d, independent of native final compositor",pair->eyes[0].historyIdentity!=0);reported=true;}
-   }
-  }
   // The desktop still receives the immutable left eye. A completed projection
   // pair has no cinema consumer: do not also copy this full-resolution image
   // into the cinema ring. A slot without a new copy must NEVER be offered as a
@@ -169,7 +153,42 @@ void capture(IDXGISwapChain* swap,ID3D12CommandQueue* queue) {
    t.readback.record(t.device.Get(),slot->list.Get(),back.Get(),t.value+1);
    for(auto& b:barriers)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
    slot->list->ResourceBarrier(2,barriers);
-  }else{
+  }
+  if(desktopMirror){
+   auto source=validPair?pair->eyes[0].color.Get():slot->texture.Get();auto eyeSize=source->GetDesc();
+   if(eyeSize.Width&&eyeSize.Height&&(validPair||slot->cinemaRect.extent.width!=int(t.width)||slot->cinemaRect.extent.height!=int(t.height))){
+    const bool hdr=validPair&&pair->eyes[0].linearHdr,linear=validPair&&pair->eyes[0].tonemappedLinear;
+    if(!slot->mirrorReady||slot->mirrorHdr!=hdr||slot->mirrorLinear!=linear){
+     slot->mirror.initialize(t.device.Get(),desc.Format,hdr,linear,true,!hdr&&!linear);
+     slot->mirrorReady=true;slot->mirrorHdr=hdr;slot->mirrorLinear=linear;
+    }
+    slot->mirrorPair=pair; // Keep immutable left eye alive until this slot retires.
+    D3D12_RESOURCE_BARRIER mb[]{barrier(source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),barrier(back.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET)};
+    thief::imageBarrier(slot->list.Get(),mb[0]);slot->list->ResourceBarrier(1,mb+1);
+    float sx=1,sy=1,ox=0,oy=0;
+    if(validPair){
+     // The rendered projection determines shape even when eye texels are non-square.
+     const auto& f=pair->eyes[0].renderedFov;
+     const float spanX=std::tan(f.angleRight)-std::tan(f.angleLeft);
+     const float spanY=std::tan(f.angleUp)-std::tan(f.angleDown);
+     const float aspect=spanX/spanY;
+     if(aspect>0&&std::isfinite(aspect)){
+      sx=std::min(1.f,thief::cinemaCanvasAspect/aspect);
+      sy=std::min(1.f,aspect/thief::cinemaCanvasAspect);
+     }
+     ox=(1-sx)*.5f;oy=(1-sy)*.5f;
+    }else{
+     const auto& rect=slot->cinemaRect;
+     sx=float(rect.extent.width)/t.width;sy=float(rect.extent.height)/t.height;
+     ox=float(rect.offset.x)/t.width;oy=float(rect.offset.y)/t.height;
+    }
+    slot->mirror.record(t.device.Get(),slot->list.Get(),source,back.Get(),desc.Format,t.width,t.height,sx,sy,ox,oy);
+    for(auto& b:mb)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+    thief::imageBarrier(slot->list.Get(),mb[0]);slot->list->ResourceBarrier(1,mb+1);
+    static bool reported{};if(validPair&&!reported){logf("desktop mirror: 16:9 left-eye crop uv=(%.4f,%.4f %.4fx%.4f)",ox,oy,sx,sy);reported=true;}
+   }
+  }
+  if(!slot->cinemaValid){
    t.readback.record(t.device.Get(),slot->list.Get(),back.Get(),t.value+1,D3D12_RESOURCE_STATE_PRESENT);
    static uint64_t skipped{};if(++skipped==1||skipped%600==0)logf("unused cinema copies skipped=%llu; left-eye desktop mirror and GPU lease retained",skipped);
   }
@@ -206,10 +225,23 @@ void Transport::run() {
   else presentationQueue=queue;
   check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&presentationFence)),"independent XR fence");
   wchar_t bootstrapName[256]{};const auto bootstrapLength=GetEnvironmentVariableW(L"THIEF_ROOM_BOOTSTRAP",bootstrapName,256);
-  // Bootstrap belongs to the initial process. A title opened from the game menu
-  // creates its own room after the first XR session exits.
-  if(bootstrapLength)SetEnvironmentVariableW(L"THIEF_ROOM_BOOTSTRAP",nullptr);
-  if(thief::cinemaGame()&&bootstrapLength&&bootstrapLength<256){
+  wchar_t sessionName[192]{};
+  const auto sessionLength=GetEnvironmentVariableW(L"THIEF_ROOM_SESSION",sessionName,192);
+  const bool hosted=thief::cinemaGame()&&sessionLength&&sessionLength<192&&thief::roomClient::channel.open(sessionName,false);
+  if(!hosted&&bootstrapLength&&sessionLength&&sessionLength<192){
+   // The title selector starts its sibling directly, inheriting this channel.
+   auto next=std::wstring(sessionName)+L".after-"+std::to_wstring(GetCurrentProcessId());
+   SetEnvironmentVariableW(L"THIEF_ROOM_BOOTSTRAP",next.c_str());
+  }else if(bootstrapLength)SetEnvironmentVariableW(L"THIEF_ROOM_BOOTSTRAP",nullptr);
+  bool helperReady=true;
+  if(!hosted&&thief::cinemaGame()&&bootstrapLength<256&&std::wstring_view(bootstrapName).find(L".after-")!=std::wstring_view::npos){
+   auto name=std::wstring(bootstrapName)+L".ready";
+   HANDLE ready=CreateEventW(nullptr,TRUE,FALSE,name.c_str());
+   helperReady=ready&&WaitForSingleObject(ready,60000)==WAIT_OBJECT_0;
+   if(ready)CloseHandle(ready);
+   if(!helperReady)logf("Title-switch room helper unavailable; starting game XR directly");
+  }
+  if(!hosted&&thief::cinemaGame()&&helperReady&&bootstrapLength&&bootstrapLength<256){
    if(!bootstrap.open(bootstrapName)||!bootstrap.state()||bootstrap.state()->version!=2)throw std::runtime_error("3D Room bootstrap connection lost");
    const auto info=*bootstrap.state();prewarmedFormat=DXGI_FORMAT(info.format);
    XrViewConfigurationView rec[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW},{XR_TYPE_VIEW_CONFIGURATION_VIEW}};
@@ -241,7 +273,7 @@ void Transport::run() {
 
   wchar_t loaderPath[32768]{};GetEnvironmentVariableW(L"THIEF_OPENXR_LOADER",loaderPath,32768);
   auto loader=LoadLibraryExW(loaderPath,nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);if(!loader)throw std::runtime_error("OpenXR loader missing");
-  xr.get=(PFN_xrGetInstanceProcAddr)GetProcAddress(loader,"xrGetInstanceProcAddr");if(!xr.get)throw std::runtime_error("OpenXR loader entry missing");xr.load({});
+  xr.get=(PFN_xrGetInstanceProcAddr)GetProcAddress(loader,"xrGetInstanceProcAddr");if(!xr.get)throw std::runtime_error("OpenXR loader entry missing");if(hosted)xr.get=thief::roomClient::get;xr.load({});
   std::vector<const char*> extensions{XR_KHR_D3D12_ENABLE_EXTENSION_NAME};bool touchPlus=false,touchPro=false,displayRefresh=false,frameController=false,timeConversion=false;
   PFN_xrEnumerateInstanceExtensionProperties enumerateExtensions{};
   if(XR_SUCCEEDED(xr.get(XR_NULL_HANDLE,"xrEnumerateInstanceExtensionProperties",reinterpret_cast<PFN_xrVoidFunction*>(&enumerateExtensions)))&&enumerateExtensions){
@@ -289,6 +321,7 @@ void Transport::run() {
   wchar_t handsFlag[2]{};GetEnvironmentVariableW(L"THIEF_CONTROLLER_TRACKING",handsFlag,2);
   if(thief::cinemaGame()){
    logf("3D Cinema Game enabled: fixed stereo screen, original game camera/gameplay/HUD; motion controls off, Steam Frame extension=%d",frameController);
+   if(hosted&&thief::alphaFlag("THIEF_CINEMA_NATIVE_XBOX",false))thief::enableCinemaXbox();
    if(frameController)thief::attachCinemaGamepad(xr.get,instance,session);
   }
   if(!thief::cinemaGame()&&handsFlag[0]==L'1'){handsAttached=thief::hands::attach(xr.get,instance,session,local,touchPlus,touchPro);logf("THIEF controller tracking attached=%d alphaInput=%d",handsAttached,thief::alphaEnabled());}
@@ -313,14 +346,14 @@ void Transport::run() {
   bool awaitingFirstGameImage=bool(loadingCard);
   if(cinemaRoom&&std::find(formats.begin(),formats.end(),int64_t(prewarmedFormat))==formats.end()){cinemaRoom.reset();logf("3D Room handoff format changed; preparing compatible output");}
   if(cinemaRoom)cinemaRoom->attachXr(xr.get,instance,session,local);
-  if(thief::alphaSettings().cinemaRoom&&!cinemaRoom){
+  if(!hosted&&thief::alphaSettings().cinemaRoom&&!cinemaRoom){
    try{wchar_t asset[32768]{};const auto n=GetEnvironmentVariableW(L"THIEF_ROOM_ASSET",asset,32768);
     if(!n||n>=32768)throw std::runtime_error("3D Room asset path missing");
     loadingRoom=thief::loadCinemaRoomAsync(device.Get(),presentationQueue.Get(),xrFormat,recommendations,asset);
     logf("3D Room loading asynchronously; XR frame loop and cinema continue during texture preparation");
    }catch(const std::exception& e){logf("3D Room unavailable, keeping normal cinema void: %s",e.what());}
   }
-  bool roomLayout=bool(cinemaRoom)||loadingRoom.valid();
+  bool roomLayout=(hosted&&thief::alphaSettings().cinemaRoom)||bool(cinemaRoom)||loadingRoom.valid();
   float cinemaDistance=roomLayout?thief::CinemaRoom::screenDistance:thief::alphaSettings().screenDistance;
   float cinemaWidth=roomLayout?thief::CinemaRoom::screenWidth:thief::alphaSettings().screenWidth;
   uint64_t roomPreviousTime{};bool roomWasVisible{};
@@ -423,6 +456,7 @@ void Transport::run() {
    XrSpaceLocation head{XR_TYPE_SPACE_LOCATION};xr.xrLocateSpace(view,local,fs.predictedDisplayTime,&head);
    const auto validMask=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
    if(handsAttached)thief::hands::sync(fs.predictedDisplayTime,focused,(head.locationFlags&validMask)==validMask?&head.pose:nullptr);
+   if(hosted)thief::updateHostedCinemaPad(thief::roomClient::tracking,focused);
    if(thief::cinemaGame())thief::syncCinemaGamepad(focused);
    thief::updateVrPresence(focused,visible&&fs.shouldRender,(head.locationFlags&validMask)==validMask,head.pose,circle::motor::hands::latest());
    // OpenXR VISIBLE permits rendering without input focus (e.g. SteamVR's

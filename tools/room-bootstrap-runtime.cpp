@@ -75,9 +75,10 @@ LONG screenPixels(XrSwapchain handle,bool loading=false){
  if(FAILED(queue->Signal(fence.Get(),1))||FAILED(fence->SetEventOnCompletion(1,nullptr)))return -1;
  unsigned char* data{};if(FAILED(readback->Map(0,nullptr,reinterpret_cast<void**>(&data))))return -1;
  LONG count=0;
+ if(loading&&desc.Width==64&&desc.Height==36){if(data[0]==255&&data[1]==0)count=-2-XR_EYE_VISIBILITY_LEFT;else if(data[1]==255&&data[0]==0)count=-2-XR_EYE_VISIBILITY_RIGHT;}
  for(unsigned y=loading?0:42;y<(loading?desc.Height:64);++y)for(unsigned x=loading?0:48;x<(loading?desc.Width:80);++x){
   const auto* pixel=data+y*footprint.Footprint.RowPitch+x*4;
-  if(loading){if(pixel[0]>160&&pixel[1]>140&&pixel[0]>pixel[2]+20)++count;continue;}
+  if(loading){if(y>desc.Height/10&&y<desc.Height/2&&pixel[0]==115&&pixel[1]==115&&pixel[2]==255)++count;continue;}
   if(pixel[0]<=2&&pixel[1]<=2&&pixel[2]>=30&&pixel[2]<=36)++count;
  }
  D3D12_RANGE none{};readback->Unmap(0,&none);return count;
@@ -90,7 +91,10 @@ XrResult XRAPI_PTR endFrame(XrSession,const XrFrameEndInfo* info){
    room=reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]);if(room->viewCount!=2||i!=0)violation();
   }else if(info->layers[i]->type==XR_TYPE_COMPOSITION_LAYER_QUAD){
    card=reinterpret_cast<const XrCompositionLayerQuad*>(info->layers[i]);
-   if(card->eyeVisibility!=XR_EYE_VISIBILITY_BOTH||card->subImage.imageRect.extent.width!=1536||card->subImage.imageRect.extent.height!=864||
+   if(card->eyeVisibility!=XR_EYE_VISIBILITY_BOTH){
+    if(!room||card->subImage.imageRect.extent.width!=64||card->subImage.imageRect.extent.height!=36)violation();
+    else {auto pixels=screenPixels(card->subImage.swapchain,true);if(pixels!=-2-static_cast<LONG>(card->eyeVisibility))violation();else InterlockedIncrement(&status->bluePixels[card->eyeVisibility==XR_EYE_VISIBILITY_RIGHT]);}
+   }else if(card->subImage.imageRect.extent.width!=864||card->subImage.imageRect.extent.height!=486||
       card->size.width<=0||std::abs(card->size.width/card->size.height-16.f/9)>.001f||card->pose.position.z>=0)violation();
   }else violation();
  }

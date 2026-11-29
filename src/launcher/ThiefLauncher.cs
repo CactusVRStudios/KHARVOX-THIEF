@@ -117,11 +117,9 @@ sealed class Launcher : Window {
             "Shows frame rate and frame generation status.");
         Bool(render,"enable_logging","Enable Logging",
             "Saves diagnostic logs for troubleshooting.");
-        var movement=Page("Body & View",nav,pageHost,helpGroups);
+        var movement=Page("Movement",nav,pageHost,helpGroups);
         ChoiceField(movement,"crouch_mode","Crouch button",new[]{new Choice("hold","Hold"),new Choice("toggle","Toggle")},
             "Hold to crouch or press once to toggle.");
-        Bool(movement,"game_hud","Game HUD",
-            "Shows the game’s on-screen indicators.");
         ChoiceField(movement,"movement_direction","Movement direction",new[]{new Choice("head","Head direction"),new Choice("offhand","Offhand direction")},
             "Move forward where you look or where your offhand points.");
         ChoiceField(movement,"turn_mode","Turning mode",new[]{new Choice("snap","Snap Turn"),new Choice("smooth","Smooth Turn")},
@@ -130,9 +128,17 @@ sealed class Launcher : Window {
             "Sets the angle of each snap turn.");
         Number(movement,"smooth_speed","Smooth turn (degrees/s)",15,240,
             "Sets how fast you turn while holding the stick.");
-        var input=Page("Controller",nav,pageHost,helpGroups);
-        ChoiceField(input,"left_hand_mode","Left Hand Mode",new[]{new Choice("off","Off"),new Choice("full","Full Button Swap"),new Choice("sticks","Stick swap only")},
+        ChoiceField(movement,"left_hand_mode","Left Hand Mode",new[]{new Choice("off","Off"),new Choice("full","Full Button Swap"),new Choice("sticks","Stick swap only")},
             "Off uses the right weapon hand. Both left-hand layouts swap weapon hand, shoulders and sticks. Full Button Swap also swaps the face buttons. Stick swap only leaves them in place.");
+        Number(movement,"stick_deadzone","Stick deadzone",.05,.4,
+            "Raise this if the character moves or turns with the sticks at rest.");
+        Number(movement,"index_grip_force","Index grip pressure",.05,.8,
+            "Sets how firmly you squeeze an Index controller to activate its grip.");
+        var input=Page("VR Options",nav,pageHost,helpGroups);
+        Bool(input,"game_hud","Game HUD",
+            "Shows the game’s on-screen indicators.");
+        Bool(input,"gun_laser","Gun Laser",
+            "On by default. In Full VR, shows the weapon laser when you grip the weapon with both hands. In 3D Cinema Game, the laser is always enabled.");
         Bool(input,"virtual_gunstock","Virtual gunstock",
             "Steadies a two-handed long gun held near your shoulder.");
         Bool(input,"manual_reload","Manual reload",
@@ -141,8 +147,6 @@ sealed class Launcher : Window {
             "Speeds up stick-based weapon changes in A Thief’s End.");
         Bool(input,"original_gun_accuracy","Original Gun Accuracy",
             "Uses the original game’s weapon spread.");
-        Number(input,"stick_deadzone","Stick deadzone",.05,.4,
-            "Raise this if the character moves or turns with the sticks at rest.");
         var cheats=Page("Cheats",nav,pageHost,helpGroups);
         Bool(cheats,"cheat_god_mode","God Mode",
             "Protects the player from damage.");
@@ -189,8 +193,6 @@ sealed class Launcher : Window {
             "Assigns a gamepad button to the right grip for traversal.");
         Number(development,"grip_threshold","Touch grip activation",.3,.95,
             "Sets how far you squeeze a Touch grip to activate it.");
-        Number(development,"index_grip_force","Index grip pressure",.05,.8,
-            "Sets how firmly you squeeze an Index controller to activate its grip.");
         Heading(development,"Cinema screen");
         Bool(development,"menu_pointer","Laser pointer for menus",
             "Point with the right controller and pull the trigger to select.");
@@ -226,6 +228,9 @@ sealed class Launcher : Window {
         basics.Margin=new Thickness(0,0,0,7);notes.Children.Add(basics);
         var leftHand=Text("In Left Hand Mode, move with the right stick, turn with the left and draw from the left shoulder. Vehicles, mounted guns and lockpicking keep their usual controls.",14,Brushes.White);
         leftHand.Margin=new Thickness(0,0,0,16);notes.Children.Add(leftHand);
+        Heading(notes,"3D Cinema Game controller");
+        notes.Children.Add(Text("Cinema switches between Xbox and Steam Frame when you press a button, squeeze a trigger or move a stick on the other controller. When your Steam desktop layout is empty, the launcher temporarily selects it to avoid keyboard bindings and restores normal Steam layout selection when Cinema ends. For other Steam layouts, select Gamepad to see Xbox prompts and use B to go back.",14,Brushes.White));
+        notes.Children.Add(Button("Open Steam controller layout",delegate{Open("steam://controllerconfig/1659420");}));
         notes.Children.Add(helpGroups);
         var logs=Button("Open logs",delegate{Directory.CreateDirectory(package.Logs);Open(package.Logs);});
         var helpActions=new StackPanel{Orientation=Orientation.Horizontal};

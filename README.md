@@ -13,6 +13,10 @@ An OpenXR VR mod for **UNCHARTED: Legacy of Thieves Collection** on Windows. Pla
 - Room-scale VR with six degrees of freedom (6DoF)
 - Left Hand Mode
 
+## Requirements
+
+You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection** for Windows. We developed the mod using the Steam version. Compatibility with the Epic Games Store version and other versions is unknown.
+
 [Installation](#installation) · [Controller bindings](#controller-bindings) · [Building from source](#building-from-source)
 
 ## Installation
@@ -20,6 +24,8 @@ An OpenXR VR mod for **UNCHARTED: Legacy of Thieves Collection** on Windows. Pla
 1. Install the PC game and connect your headset. Set your headset software as the active OpenXR runtime.
 2. Extract the KHARVOX THIEF beta ZIP to a writable folder and run `ThiefLauncher.exe`. See [GitHub Releases](https://github.com/CactusVRStudios/KHARVOX-THIEF/releases) for published packages.
 3. In **Game folder**, browse to the installation containing `u4.exe` and `tll.exe`. Choose your title and display mode in the launcher, then start the game.
+
+In **3D Cinema Game**, the cinema host keeps the same OpenXR session while either game supplies the screen image. The C64 loading screen appears between titles. Press a button, squeeze a trigger or move a stick to switch between Xbox and Steam Frame during play. For an Xbox controller with an empty Steam desktop layout, the launcher temporarily uses that context for native gamepad input and resumes normal Steam layout selection after the session.
 
 ## Controller bindings
 
@@ -36,8 +42,8 @@ Both **Left Hand Mode** layouts put the weapon and holster on the left. Move wit
 | Launcher tab | Settings |
 | --- | --- |
 | **Rendering** | Choose first-person **Full VR** or play on a virtual screen in **3D Cinema Game**. **Stereoscopic Cinema** adds depth to rendered cutscenes in Full VR. Raise **Render target scale** for a sharper image or lower it for better performance. **DLSS Frame Generation (2×)** generates an extra frame between rendered frames. **Disable Cracktro** skips the startup intro. |
-| **Body & View** | Move in the direction of your head or offhand. Choose hold or toggle for crouching and show or hide the game HUD. For snap turning, set the angle per turn. For smooth turning, set the speed. |
-| **Controller** | **Virtual gunstock** steadies a two-handed long gun near your shoulder. **Fast weapon switch** speeds up stick-based weapon changes in *A Thief’s End*. **Original Gun Accuracy** uses the game’s weapon spread. Increase **Stick deadzone** if you move or turn with the sticks at rest. |
+| **Movement** | Choose crouch behavior, movement direction, and snap or smooth turning. Select your **Left Hand Mode** layout here. Increase **Stick deadzone** if you move or turn with the sticks at rest. Adjust **Index grip pressure** to set how firmly you must squeeze an Index controller to activate its grip. |
+| **VR Options** | **Virtual gunstock** steadies a two-handed long gun near your shoulder. **Fast weapon switch** speeds up stick-based weapon changes in *A Thief’s End*. **Original Gun Accuracy** uses the game’s weapon spread. Enable **Manual reload** for physical reloading. **Gun Laser** defaults to on and shows the laser with a two-handed grip in Full VR. In 3D Cinema Game the laser is always enabled. Toggle **Game HUD** to show or hide in-game indicators. |
 | **Cheats** | **God Mode** protects against damage. **Infinite Ammo** preserves reserve ammo. **No Reload** lets you keep firing. **Stealth Mode** makes enemies less likely to see you. They can still hear you. |
 
 For troubleshooting, turn on **Enable Logging** under **Rendering**, reproduce the issue, then select **Help → Open logs**.

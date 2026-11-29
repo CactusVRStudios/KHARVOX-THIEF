@@ -1,4 +1,5 @@
 #include "cinema_gamepad.hpp"
+#include "cinema_channel.hpp"
 #include "game_binary.hpp"
 #include "alpha_settings.hpp"
 #include "transport.hpp"
@@ -16,18 +17,28 @@ struct FramePad {
  std::mutex mutex;CinemaPadState input;
  DWORD (WINAPI* originalState)(DWORD,XINPUT_STATE*){};
  DWORD (WINAPI* originalCaps)(DWORD,DWORD,XINPUT_CAPABILITIES*){};
- bool hooked{};
+ bool hooked{},nativeXbox{},hostRouting{};CinemaPadState hosted;bool occupied[4]{};uint64_t retryAfter{};
 };
 FramePad& state(){static auto* s=new FramePad;return *s;}
 DWORD WINAPI getState(DWORD index,XINPUT_STATE* out){
- auto& s=state();const auto native=s.originalState(index,out);
+ auto& s=state();
+ if(index<4&&out){
+  std::lock_guard lock(s.mutex);
+  if(s.hostRouting){
+   if(index==0&&s.hosted.read(*out,GetTickCount64()))return ERROR_SUCCESS;
+   if(index!=0&&s.occupied[index])return ERROR_DEVICE_NOT_CONNECTED;
+  }
+ }
+ const auto native=s.originalState(index,out);
  if(native==ERROR_SUCCESS||index!=0||!out)return native;
  std::lock_guard lock(s.mutex);return s.input.read(*out,GetTickCount64())?ERROR_SUCCESS:native;
 }
 DWORD WINAPI getCaps(DWORD index,DWORD flags,XINPUT_CAPABILITIES* out){
  auto& s=state();const auto native=s.originalCaps(index,flags,out);
- if(native==ERROR_SUCCESS||index!=0||!out)return native;
- std::lock_guard lock(s.mutex);if(!s.input.connected)return native;
+ if(index>=4||!out)return native;
+ std::lock_guard lock(s.mutex);
+ if(s.hostRouting&&index!=0&&s.occupied[index])return ERROR_DEVICE_NOT_CONNECTED;
+ if(native==ERROR_SUCCESS||index!=0||!(s.hosted.connected||s.input.connected))return native;
  *out={};out->Type=XINPUT_DEVTYPE_GAMEPAD;out->SubType=XINPUT_DEVSUBTYPE_GAMEPAD;
  out->Gamepad.wButtons=0xf3ff;out->Gamepad.bLeftTrigger=out->Gamepad.bRightTrigger=255;
  out->Gamepad.sThumbLX=out->Gamepad.sThumbLY=out->Gamepad.sThumbRX=out->Gamepad.sThumbRY=32767;
@@ -60,6 +71,20 @@ constexpr Button buttons[]{
  {"lb","/user/hand/left/input/bumper/click",XINPUT_GAMEPAD_LEFT_SHOULDER},{"rb","/user/hand/right/input/bumper/click",XINPUT_GAMEPAD_RIGHT_SHOULDER},
  {"l3","/user/hand/left/input/thumbstick/click",XINPUT_GAMEPAD_LEFT_THUMB},{"r3","/user/hand/right/input/thumbstick/click",XINPUT_GAMEPAD_RIGHT_THUMB}
 };
+}
+void enableCinemaXbox(){state().nativeXbox=true;}
+void updateHostedCinemaPad(const CinemaTracking& sample,bool focused){
+ auto& s=state();
+ const bool route=sample.activePad>=0&&sample.activePad<=4&&(s.nativeXbox||sample.frameConnected);
+ const auto now=GetTickCount64();
+ if(route&&!s.hooked&&now>=s.retryAfter){s.retryAfter=now+1000;hookImports();}
+ if(!s.hooked)return;
+ std::lock_guard lock(s.mutex);
+ s.hostRouting=route;
+ std::copy_n(sample.padConnected,4,s.occupied);
+ XINPUT_GAMEPAD pad{};
+ if(route&&focused)pad=sample.activePad==4?sample.framePad.Gamepad:sample.pad[sample.activePad].Gamepad;
+ s.hosted.update(pad,route,focused,now);
 }
 bool attachCinemaGamepad(PFN_xrGetInstanceProcAddr get,XrInstance instance,XrSession session){
  if(!cinemaGame())return false;auto& s=state();

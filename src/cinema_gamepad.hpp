@@ -24,6 +24,9 @@ struct CinemaPadState {
   out=value;return true;
  }
 };
+struct CinemaTracking;
+void enableCinemaXbox();
+void updateHostedCinemaPad(const CinemaTracking&,bool);
 bool attachCinemaGamepad(PFN_xrGetInstanceProcAddr,XrInstance,XrSession);
 void syncCinemaGamepad(bool focused);
 void detachCinemaGamepad();

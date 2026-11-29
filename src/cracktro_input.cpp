@@ -60,6 +60,22 @@ void CracktroInput::attach(PFN_xrGetInstanceProcAddr get,XrInstance instance,XrS
   };
   for(int hand=0;hand<2;++hand)for(auto group:{both,hand?right:left})for(const char* component:group)
    if(!bind(hand,component))return;
+  if(!strcmp(name,frameControllerProfile)){
+   currentProfile=function<PFN_xrGetCurrentInteractionProfile>(get,instance,"xrGetCurrentInteractionProfile");
+   readStick=function<PFN_xrGetActionStateVector2f>(get,instance,"xrGetActionStateVector2f");
+   readFloat=function<PFN_xrGetActionStateFloat>(get,instance,"xrGetActionStateFloat");
+   if(currentProfile&&readStick&&readFloat){
+    for(unsigned i=0;i<4;i++){
+     const char* hand=(i%2)?"/user/hand/right":"/user/hand/left";XrPath p{};
+     std::string component=std::string(hand)+(i<2?"/input/thumbstick":"/input/trigger/value");
+     XrActionCreateInfo ai{XR_TYPE_ACTION_CREATE_INFO};ai.actionType=i<2?XR_ACTION_TYPE_VECTOR2F_INPUT:XR_ACTION_TYPE_FLOAT_INPUT;
+     sprintf_s(ai.actionName,"frame_axis_%u",i);strcpy_s(ai.localizedActionName,ai.actionName);
+     if(XR_FAILED(path(instance,hand,&frameHands[i%2]))||XR_FAILED(path(instance,component.c_str(),&p))||XR_FAILED(create(set,&ai,&frameAxes[i])))break;
+     bindings.push_back({frameAxes[i],p});
+    }
+    if(frameAxes[3])frameProfile=info.interactionProfile;
+   }
+  }
   if(!submit())return;
   // Keep the accepted bindings when a runtime reserves or omits a button.
   for(auto component:optional)for(int hand=0;hand<2;++hand){
@@ -76,6 +92,30 @@ void CracktroInput::attach(PFN_xrGetInstanceProcAddr get,XrInstance instance,XrS
  profile(frameControllerProfile,{"trigger/value","thumbstick/click","bumper/click"},{"view/click","x/click","y/click","dpad_up/click","dpad_down/click","dpad_left/click","dpad_right/click"},{"menu/click","a/click","b/click"},{"squeeze/click","squeeze/value","system/click"});
  XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};attach.countActionSets=1;attach.actionSets=&set;
  if(XR_SUCCEEDED(attachSets(target,&attach)))session=target;
+}
+bool CracktroInput::frameGamepad(bool focused,XINPUT_STATE& out){
+ if(!frameProfile||!session||!focused)return false;
+ XrActiveActionSet active{set,XR_NULL_PATH};XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};si.countActiveActionSets=1;si.activeActionSets=&active;
+ if(sync(session,&si)!=XR_SUCCESS)return false;
+ for(auto h:frameHands){XrInteractionProfileState p{XR_TYPE_INTERACTION_PROFILE_STATE};if(XR_FAILED(currentProfile(session,h,&p))||p.interactionProfile!=frameProfile)return false;}
+ XINPUT_GAMEPAD pad{};
+ for(const auto& b:buttons){
+  const auto slash=b.path.find("/input/");if(slash==std::string::npos)continue;
+  const auto* component=b.path.c_str()+slash+7;const bool left=b.path.find("/left/")!=std::string::npos;
+  WORD mask{};
+  for(const auto& mapping:std::initializer_list<std::pair<const char*,WORD>>{
+   {"a/click",XINPUT_GAMEPAD_A},{"b/click",XINPUT_GAMEPAD_B},{"x/click",XINPUT_GAMEPAD_X},{"y/click",XINPUT_GAMEPAD_Y},
+   {"dpad_up/click",XINPUT_GAMEPAD_DPAD_UP},{"dpad_down/click",XINPUT_GAMEPAD_DPAD_DOWN},{"dpad_left/click",XINPUT_GAMEPAD_DPAD_LEFT},{"dpad_right/click",XINPUT_GAMEPAD_DPAD_RIGHT},
+   {"view/click",XINPUT_GAMEPAD_BACK},{"menu/click",XINPUT_GAMEPAD_START},{"thumbstick/click",WORD(left?XINPUT_GAMEPAD_LEFT_THUMB:XINPUT_GAMEPAD_RIGHT_THUMB)},
+   {"bumper/click",WORD(left?XINPUT_GAMEPAD_LEFT_SHOULDER:XINPUT_GAMEPAD_RIGHT_SHOULDER)}})if(!strcmp(component,mapping.first)){mask=mapping.second;break;}
+  if(!mask)continue;XrActionStateGetInfo q{XR_TYPE_ACTION_STATE_GET_INFO};q.action=b.action;XrActionStateBoolean v{XR_TYPE_ACTION_STATE_BOOLEAN};
+  if(XR_SUCCEEDED(read(session,&q,&v))&&v.isActive&&v.currentState)pad.wButtons|=mask;
+ }
+ for(unsigned i=0;i<2;i++){XrActionStateGetInfo q{XR_TYPE_ACTION_STATE_GET_INFO};q.action=frameAxes[i];XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
+  if(XR_SUCCEEDED(readStick(session,&q,&v))&&v.isActive){(i?pad.sThumbRX:pad.sThumbLX)=cinemaStick(v.currentState.x);(i?pad.sThumbRY:pad.sThumbLY)=cinemaStick(v.currentState.y);}
+  q.action=frameAxes[i+2];XrActionStateFloat f{XR_TYPE_ACTION_STATE_FLOAT};if(XR_SUCCEEDED(readFloat(session,&q,&f))&&f.isActive)(i?pad.bRightTrigger:pad.bLeftTrigger)=cinemaTrigger(f.currentState);
+ }
+ frameInput.update(pad,true,true,GetTickCount64());out=frameInput.value;return true;
 }
 bool CracktroInput::pressed(bool focused){
  bool edge=false;

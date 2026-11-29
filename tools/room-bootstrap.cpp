@@ -16,6 +16,8 @@ using Microsoft::WRL::ComPtr;
 void logf(const char* format,...){va_list a;va_start(a,format);vfprintf(stderr,format,a);fputc('\n',stderr);va_end(a);}
 void excludeDrawList(ID3D12GraphicsCommandList*){}
 #include "static_cinema_image.hpp"
+#include "cinema_panel_receiver.hpp"
+#include "cinema_pad_selector.hpp"
 namespace thief {namespace {
 void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 template<class T>T proc(PFN_xrGetInstanceProcAddr get,XrInstance instance,const char* name){T p{};check(XR_SUCCEEDED(get(instance,name,reinterpret_cast<PFN_xrVoidFunction*>(&p)))&&p,name);return p;}
@@ -28,7 +30,7 @@ struct LoadingSwapchains {
 int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentId){
  RoomBootstrapLink link;if(!link.open(name,true))return 10;
  HANDLE parent=OpenProcess(SYNCHRONIZE,FALSE,parentId);if(!parent)return 11;
- XrInstance instance{};XrSession session{};XrSpace local{};bool running=false,exitRequested=false;
+ XrInstance instance{};XrSession session{};XrSpace local{},view{};bool running=false,exitRequested=false;
  PFN_xrGetInstanceProcAddr get{};std::unique_ptr<CinemaRoom> room;
  LoadingSwapchains loadingApi{};std::unique_ptr<StaticCinemaImage<LoadingSwapchains>> loading;
  ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;int result=12;
@@ -37,7 +39,7 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
   get=reinterpret_cast<PFN_xrGetInstanceProcAddr>(GetProcAddress(library,"xrGetInstanceProcAddr"));check(get!=nullptr,"bootstrap XR entry");
   wchar_t skip[2]{};
   const bool showIntro=!(GetEnvironmentVariableW(L"THIEF_SKIP_CRACKTRO",skip,2)==1&&skip[0]==L'1');
-  auto extensions=showIntro?cracktroExtensions(get):std::vector<const char*>{XR_KHR_D3D12_ENABLE_EXTENSION_NAME};XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+  auto extensions=(showIntro||cinemaGame())?cracktroExtensions(get):std::vector<const char*>{XR_KHR_D3D12_ENABLE_EXTENSION_NAME};XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
   strcpy_s(ci.applicationInfo.applicationName,"KHARVOX THIEF loading room");ci.applicationInfo.apiVersion=XR_API_VERSION_1_0;ci.enabledExtensionCount=uint32_t(extensions.size());ci.enabledExtensionNames=extensions.data();
   check(XR_SUCCEEDED(proc<PFN_xrCreateInstance>(get,{},"xrCreateInstance")(&ci,&instance)),"bootstrap instance");
   XrSystemGetInfo si{XR_TYPE_SYSTEM_GET_INFO};si.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;XrSystemId system{};
@@ -54,7 +56,7 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
   XrGraphicsBindingD3D12KHR binding{XR_TYPE_GRAPHICS_BINDING_D3D12_KHR};binding.device=device.Get();binding.queue=queue.Get();
   XrSessionCreateInfo sc{XR_TYPE_SESSION_CREATE_INFO};sc.next=&binding;sc.systemId=system;
   check(XR_SUCCEEDED(proc<PFN_xrCreateSession>(get,instance,"xrCreateSession")(instance,&sc,&session)),"bootstrap session");
-  CracktroInput input;if(showIntro)input.attach(get,instance,session);
+  CracktroInput input;if(showIntro||cinemaGame())input.attach(get,instance,session);
   XrReferenceSpaceCreateInfo ri{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};ri.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_LOCAL;ri.poseInReferenceSpace.orientation.w=1;
   check(XR_SUCCEEDED(proc<PFN_xrCreateReferenceSpace>(get,instance,"xrCreateReferenceSpace")(session,&ri,&local)),"bootstrap local space");
   auto formatsFn=proc<PFN_xrEnumerateSwapchainFormats>(get,instance,"xrEnumerateSwapchainFormats");check(XR_SUCCEEDED(formatsFn(session,0,&count,nullptr)),"bootstrap formats");
@@ -79,6 +81,16 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
   const auto poll=proc<PFN_xrPollEvent>(get,instance,"xrPollEvent");const auto wait=proc<PFN_xrWaitFrame>(get,instance,"xrWaitFrame");
   const auto begin=proc<PFN_xrBeginFrame>(get,instance,"xrBeginFrame");const auto end=proc<PFN_xrEndFrame>(get,instance,"xrEndFrame");
   const auto locate=proc<PFN_xrLocateViews>(get,instance,"xrLocateViews");
+  CinemaPadSelector padSelector;
+  CinemaChannel channel;
+  std::unique_ptr<CinemaPanelReceiver<LoadingSwapchains>> receiver;
+  if(cinemaGame()&&channel.open(name,true)){
+   channel.data->adapter=device->GetAdapterLuid();channel.data->format=format;std::copy_n(views,2,channel.data->recommendations);
+   ri.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
+   check(XR_SUCCEEDED(proc<PFN_xrCreateReferenceSpace>(get,instance,"xrCreateReferenceSpace")(session,&ri,&view)),"cinema view space");
+   receiver=std::make_unique<CinemaPanelReceiver<LoadingSwapchains>>(loadingApi,session,local,view,device.Get(),queue.Get());
+  }
+  bool recenterHeld=false;
   bool anchored=false,visible=false,ready=false,done=false;XrPosef screen{};uint64_t previous=GetTickCount64(),exitDeadline{};
   while(!done){
    if((link.stopped()||WaitForSingleObject(parent,0)!=WAIT_TIMEOUT)&&!exitRequested){
@@ -101,6 +113,8 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
    XrView eyes[2]{{XR_TYPE_VIEW},{XR_TYPE_VIEW}};XrViewState state{XR_TYPE_VIEW_STATE};XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};li.space=local;li.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;li.displayTime=frame.predictedDisplayTime;
    auto located=locate(session,&li,&state,2,&count,eyes);const auto mask=XR_VIEW_STATE_ORIENTATION_VALID_BIT|XR_VIEW_STATE_POSITION_VALID_BIT;
    const bool valid=XR_SUCCEEDED(located)&&count==2&&(state.viewStateFlags&mask)==mask;
+   const bool recenter=receiver&&focused&&(GetAsyncKeyState(VK_F9)&0x8000);
+   if(recenter&&!recenterHeld)anchored=false;recenterHeld=recenter;
    if(valid){const auto& a=eyes[0].pose;const auto& b=eyes[1].pose;
     const auto& qa=a.orientation;const auto& qb=b.orientation;const float sign=qa.x*qb.x+qa.y*qb.y+qa.z*qb.z+qa.w*qb.w<0?-1.f:1.f;
     float x=qa.x+sign*qb.x,y=qa.y+sign*qb.y,z=qa.z+sign*qb.z,w=qa.w+sign*qb.w;
@@ -118,13 +132,20 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
     playing=false;intro->stopMusic();SetEvent(dismissed);if(!roomEnabled&&loading)anchored=false;
     logf("Cracktro 2 dismissed");
    }
-   const XrCompositionLayerBaseHeader* layers[2]{};unsigned layerCount=0;
+   if(receiver){CinemaTracking tracking{};
+    for(DWORD i=0;i<4;++i)tracking.padConnected[i]=XInputGetState(i,&tracking.pad[i])==ERROR_SUCCESS;
+    if(!playing)tracking.frameConnected=input.frameGamepad(focused,tracking.framePad);
+    tracking.activePad=padSelector.choose(tracking.pad,tracking.padConnected,tracking.framePad,tracking.frameConnected,focused&&!playing);
+    std::copy_n(eyes,2,tracking.eyes);tracking.time=frame.predictedDisplayTime;tracking.period=frame.predictedDisplayPeriod;tracking.tick=GetTickCount64();tracking.valid=valid&&frame.shouldRender;tracking.focused=focused;tracking.visible=visible;receiver->update(channel,tracking,screen,room.get());}
+   const bool haveGame=receiver&&receiver->visible()&&!playing;
+   const XrCompositionLayerBaseHeader* layers[10]{};unsigned layerCount=0;
    XrCompositionLayerQuad card{XR_TYPE_COMPOSITION_LAYER_QUAD};
    bool cardVisible=false;
    if(valid&&anchored&&frame.shouldRender){
     const auto* pixels=playing?intro->render(introStart?double(now-introStart)/1000.:0.):nullptr;
-    if(room&&(playing||roomEnabled||!loading))layers[layerCount++]=room->render(eyes,screen,nullptr,dt,true,pixels);
-    if(loading&&!playing){
+    if(room&&(playing||roomEnabled||!loading))layers[layerCount++]=room->render(eyes,screen,nullptr,dt,!haveGame,pixels);
+    if(haveGame)layerCount+=receiver->append(layers+layerCount);
+    else if(loading&&!playing){
      XrCompositionLayerQuad panel{XR_TYPE_COMPOSITION_LAYER_QUAD};panel.pose=screen;
      const float width=roomEnabled?CinemaRoom::screenWidth:alphaSettings().screenWidth;
      panel.size={width,width*9/16.f};
@@ -144,7 +165,7 @@ int runRoomBootstrap(const wchar_t* loaderPath,const wchar_t* name,DWORD parentI
  // OpenXR applications must never compete for headset ownership.
  const bool cardSafe=!loading||loading->destroy();loading.reset();
  const bool safe=cardSafe&&(!room||room->gpuSafe());room.reset();
- if(safe&&get&&instance){if(local)proc<PFN_xrDestroySpace>(get,instance,"xrDestroySpace")(local);if(session)proc<PFN_xrDestroySession>(get,instance,"xrDestroySession")(session);proc<PFN_xrDestroyInstance>(get,instance,"xrDestroyInstance")(instance);}
+ if(safe&&get&&instance){if(view)proc<PFN_xrDestroySpace>(get,instance,"xrDestroySpace")(view);if(local)proc<PFN_xrDestroySpace>(get,instance,"xrDestroySpace")(local);if(session)proc<PFN_xrDestroySession>(get,instance,"xrDestroySession")(session);proc<PFN_xrDestroyInstance>(get,instance,"xrDestroyInstance")(instance);}
  if(safe)link.markClosed();CloseHandle(parent);return result;
 }
 }

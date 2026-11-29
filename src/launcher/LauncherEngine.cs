@@ -86,7 +86,7 @@ static class LaunchSettings {
   var s=new Dictionary<string,object>(saved);
   if((string)s["game_mode"]=="cinema_game"){
    foreach(string k in new[]{"first_person","roomscale","block_mouse","controller_tracking","controller_aim","arm_ik","stable_upper_body","physical_melee","direct_walking","menu_pointer","virtual_gunstock","manual_reload","fast_weapon_switch","forced_cover_camera"})s[k]=false;
-   foreach(string k in new[]{"stereoscopic_cinema","game_hud","forced_cover","original_gun_accuracy","temporal_aa"})s[k]=true;
+   foreach(string k in new[]{"stereoscopic_cinema","game_hud","gun_laser","forced_cover","original_gun_accuracy","temporal_aa"})s[k]=true;
    s["body_visibility"]="full_body";s["world_scale"]=1.0;
   }else s["cinema_room"]=false;
   return s;
@@ -115,8 +115,9 @@ static class LauncherProcesses {
 sealed class RoomBootstrap : IDisposable {
  EventWaitHandle ready,stop,closed,dismissed;Process process;Task<string> output,error;
  readonly Action<string> log;
- public RoomBootstrap(LauncherPackage package,Dictionary<string,string> env,bool showIntro,Action<string> logger){
-  log=logger;string name="Local\\KHARVOX-Room-"+Guid.NewGuid().ToString("N");
+ public bool HandedOff {get{return stop.WaitOne(0);}}
+ public RoomBootstrap(LauncherPackage package,Dictionary<string,string> env,bool showIntro,Action<string> logger,string handoffName=null){
+  log=logger;string name=handoffName??"Local\\KHARVOX-Room-"+Guid.NewGuid().ToString("N");
   try{
    ready=new EventWaitHandle(false,EventResetMode.ManualReset,name+".ready");
    stop=new EventWaitHandle(false,EventResetMode.ManualReset,name+".stop");
@@ -140,7 +141,10 @@ sealed class RoomBootstrap : IDisposable {
      if(process.HasExited)throw new InvalidOperationException("The intro closed before a button was pressed. "+error.GetAwaiter().GetResult());
     }
    }
-   if(env["THIEF_GAME_MODE"]=="cinema_game")env["THIEF_ROOM_BOOTSTRAP"]=name;
+   if(env["THIEF_GAME_MODE"]=="cinema_game"){
+    env["THIEF_ROOM_BOOTSTRAP"]=name;
+    if(handoffName==null)env["THIEF_ROOM_SESSION"]=name;
+   }
    else{
     stop.Set();
     if(!closed.WaitOne(6000)||!process.WaitForExit(3000)||process.ExitCode!=0)
@@ -191,7 +195,7 @@ sealed class LauncherEngine {
  }
  public Dictionary<string,string> EnvironmentFor(Dictionary<string,object> s,string settingsFile){
   var env=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-  foreach(string map in new[]{"first_person:FIRST_PERSON","direct_walking:DIRECT_WALKING","roomscale:ROOMSCALE","block_mouse:BLOCK_MOUSE","menu_pointer:MENU_POINTER","game_hud:HUD","controller_aim:CONTROLLER_AIM","controller_tracking:CONTROLLER_TRACKING","arm_ik:ARM_IK","stable_upper_body:STABLE_UPPER_BODY","virtual_gunstock:VIRTUAL_GUNSTOCK","manual_reload:MANUAL_RELOAD","fast_weapon_switch:FAST_WEAPON_SWITCH","original_gun_accuracy:ORIGINAL_GUN_ACCURACY","cheat_god_mode:CHEAT_GOD","cheat_infinite_ammo:CHEAT_AMMO","cheat_no_reload:CHEAT_NO_RELOAD","cheat_stealth_mode:CHEAT_STEALTH","forced_cover_camera:FORCED_COVER_CAMERA","forced_cover:FORCED_COVER","physical_melee:PHYSICAL_MELEE","performance_overlay:PERFORMANCE_OVERLAY","debug_hotkeys:DEBUG_HOTKEYS","desktop_mirror:DESKTOP_MIRROR","frame_generation:FRAME_GENERATION","stereoscopic_cinema:STEREOSCOPIC_CINEMA","direct_eye_rendering:DIRECT_EYE_RENDERING"}){
+  foreach(string map in new[]{"first_person:FIRST_PERSON","direct_walking:DIRECT_WALKING","roomscale:ROOMSCALE","block_mouse:BLOCK_MOUSE","menu_pointer:MENU_POINTER","game_hud:HUD","gun_laser:LASER_SIGHT","controller_aim:CONTROLLER_AIM","controller_tracking:CONTROLLER_TRACKING","arm_ik:ARM_IK","stable_upper_body:STABLE_UPPER_BODY","virtual_gunstock:VIRTUAL_GUNSTOCK","manual_reload:MANUAL_RELOAD","fast_weapon_switch:FAST_WEAPON_SWITCH","original_gun_accuracy:ORIGINAL_GUN_ACCURACY","cheat_god_mode:CHEAT_GOD","cheat_infinite_ammo:CHEAT_AMMO","cheat_no_reload:CHEAT_NO_RELOAD","cheat_stealth_mode:CHEAT_STEALTH","forced_cover_camera:FORCED_COVER_CAMERA","forced_cover:FORCED_COVER","physical_melee:PHYSICAL_MELEE","performance_overlay:PERFORMANCE_OVERLAY","debug_hotkeys:DEBUG_HOTKEYS","desktop_mirror:DESKTOP_MIRROR","frame_generation:FRAME_GENERATION","stereoscopic_cinema:STEREOSCOPIC_CINEMA","direct_eye_rendering:DIRECT_EYE_RENDERING"}){
    string[] m=map.Split(':');env["THIEF_"+m[1]]=(bool)s[m[0]]?"1":"0";
   }
   foreach(string map in new[]{"snap_angle:SNAP_ANGLE","smooth_speed:SMOOTH_SPEED","eye_height:EYE_HEIGHT_METRES","eye_forward:EYE_FORWARD","world_scale:WORLD_SCALE","screen_distance:SCREEN_DISTANCE","screen_width:SCREEN_WIDTH","left_grip_button:LEFT_GRIP_BUTTON","right_grip_button:RIGHT_GRIP_BUTTON","stick_deadzone:STICK_DEADZONE","grip_threshold:GRIP_THRESHOLD","index_grip_force:INDEX_GRIP_FORCE","near_clip_metres:VR_NEAR_METRES","hand_pitch_degrees:HAND_PITCH_DOWN","direct_walk_speed:DIRECT_WALK_SPEED","render_scale:RENDER_SCALE","avatar_eye_height:AVATAR_EYE_HEIGHT","avatar_eye_forward:AVATAR_EYE_FORWARD"}){
@@ -276,7 +280,20 @@ sealed class LauncherEngine {
    string key=pair.Split('=')[0],pattern="(?m)^"+key+"=[^\\r\\n]*";
    if(Regex.Matches(text,pattern).Count!=1)throw new InvalidDataException("Graphics setting missing or duplicated: "+key);
    text=Regex.Replace(text,pattern,pair);
-  }return encoding.GetBytes(text);
+  }
+  // Size the desktop canvas independently of the OpenXR eye allocation.
+  const string widthPattern=@"(?m)^ResolutionWidth=(\d+)(?=\r?$)";
+  const string heightPattern=@"(?m)^ResolutionHeight=(\d+)(?=\r?$)";
+  var width=Regex.Match(text,widthPattern);var height=Regex.Match(text,heightPattern);
+  int w,h;
+  if(int.TryParse(width.Groups[1].Value,out w)&&int.TryParse(height.Groups[1].Value,out h)){
+   int units=Math.Min(w/16,h/9);
+   if(units>0){
+    text=Regex.Replace(text,widthPattern,"ResolutionWidth="+(units*16));
+    text=Regex.Replace(text,heightPattern,"ResolutionHeight="+(units*9));
+   }
+  }
+  return encoding.GetBytes(text);
  }
  void PrepareGraphics(string game,bool cinema){
   string path=Path.Combine(game,"Uncharted4_data","screeninfo.cfg");byte[] before=File.ReadAllBytes(path),after=GraphicsBytes(before,cinema);
@@ -319,6 +336,7 @@ sealed class LauncherEngine {
    if(logging)env["THIEF_LOG"]=runLog;
    if(logging&&captureShotPair&&title=="tll")env["THIEF_SHOT_PAIR_CAPTURE"]="1";
    string hash=LauncherFiles.Hash(source);bool installed=false;Process process=null;RoomBootstrap room=null;CrashDumpSession dump=null;
+   CinemaXboxInput.Session xboxSession=null;
    var crashReports=new List<Task<string>>();
    var state=new Dictionary<string,object>{{"release",package.Manifest.release},{"gameDirectory",game},{"dllSha256",hash},{"pid",0},{"started",DateTime.UtcNow.ToString("o")},{"log",runLog},{"cleanupComplete",false}};
    try{
@@ -348,6 +366,13 @@ sealed class LauncherEngine {
     LauncherFiles.AtomicBytes(target,File.ReadAllBytes(source));installed=true;
     if(logging){try{dump=new CrashDumpSession();env["THIEF_DUMP_CHANNEL"]=dump.Name;}catch(Exception e){Log("Crash dump setup failed: "+e.Message);}}
     var info=LauncherProcesses.Info(Path.Combine(game,Executable(title)),(bool)s["skip_logos"]?new[]{"skiplogos"}:new string[0],game,env,false);
+    if((string)s["game_mode"]=="cinema_game"&&CinemaXboxInput.HasNeutralSteamLayout()){
+     state["temporarySteamInput"]=true;
+     LauncherFiles.WriteJson(package.SessionPath,state);
+     xboxSession=new CinemaXboxInput.Session(SteamInputMarker,Log);
+     info.EnvironmentVariables["THIEF_CINEMA_NATIVE_XBOX"]="1";
+     Log("Cinema Xbox input: native pad routing enabled for this session.");
+    }
     process=Process.Start(info);state["gameMode"]=s["game_mode"];
     while(process!=null){
      var started=process.StartTime.ToUniversalTime();
@@ -362,15 +387,22 @@ sealed class LauncherEngine {
       string executable=Executable(title);int pid=process.Id;
       crashReports.Add(Task.Run(()=>GameCrashReport.Preserve(game,executable,pid,started,runLog)));
      }
+     int previousPid=process.Id;
      process.Dispose();process=null;
      title=title=="u4"?"tll":"u4";process=FindNextTitle(game,title,started);
+     if(process!=null&&room!=null&&env.ContainsKey("THIEF_ROOM_SESSION")&&room.HandedOff){
+      room.Dispose();room=null;
+      string next=env["THIEF_ROOM_SESSION"]+".after-"+previousPid.ToString(CultureInfo.InvariantCulture);
+      try{room=new RoomBootstrap(package,env,false,Log,next);}
+      catch(Exception e){Log("Title-switch room unavailable: "+e.Message);}
+     }
     }
     return logging?"Game session ended.":"Game session ended. Logging was disabled.";
    }finally{
     // If a state/log write failed AFTER Process.Start, still keep this worker
     // alive until the game exits. Never unload a proxy from a live session.
     if(process!=null){try{process.WaitForExit();}finally{process.Dispose();}}
-    if(room!=null)room.Dispose();
+    try{if(room!=null)room.Dispose();}finally{if(xboxSession!=null)xboxSession.Dispose();RestoreSteamInput(state);}
     if(installed&&!gameRunning())FinishSession(state);
     foreach(var capture in crashReports){string result=capture.Result;if(result!=null)Log(result);}
    }
@@ -385,6 +417,15 @@ sealed class LauncherEngine {
   }
  }
  string BackupPath(string hash){return Path.Combine(package.DataRoot,"backups","proxy-"+hash+".dll");}
+ string SteamInputMarker {get{return Path.Combine(package.DataRoot,"cinema-steam-input.active");}}
+ void RestoreSteamInput(Dictionary<string,object> state){
+  object temporary;
+  if(!state.TryGetValue("temporarySteamInput",out temporary)||!Object.Equals(temporary,true))return;
+  if(File.Exists(SteamInputMarker)){CinemaXboxInput.Select(false);File.Delete(SteamInputMarker);}
+  state["temporarySteamInput"]=false;
+  LauncherFiles.WriteJson(package.SessionPath,state);
+  Log("Cinema Xbox input: resumed automatic Steam layout selection.");
+ }
  string FinishSession(Dictionary<string,object> state){
    object directory,hash,prior;
    if(!state.TryGetValue("gameDirectory",out directory)||!(directory is string)||!state.TryGetValue("dllSha256",out hash)||!(hash is string)||!Regex.IsMatch((string)hash,@"\A[0-9a-fA-F]{64}\z"))throw new InvalidDataException("Invalid session ownership record.");
@@ -394,6 +435,7 @@ sealed class LauncherEngine {
    string original=prior as string;
    if(prior!=null&&(original==null||!Regex.IsMatch(original,@"\A[0-9a-fA-F]{64}\z")))throw new InvalidDataException("Invalid session ownership record.");
    RefuseRunning();
+   RestoreSteamInput(state);
    string message="No temporary mod DLL remains.";
    if(current!=null&&current!=(string)hash&&current!=original){
     // A replacement installed externally now owns this path. Preserve it.
