@@ -67,7 +67,7 @@ sealed class Launcher : Window {
         ApplyFixedSettings(settings);
         settings["game_directory"]=WindowsGamePath(FindGame(Convert.ToString(Value("game_directory"))));
         if(!preview)WriteSettings(settings);
-        string releaseLabel=releaseTag.StartsWith("BETA-")?"Beta "+releaseTag.Substring(5):releaseTag;
+        string releaseLabel=releaseTag.StartsWith("BETA-")?"Beta "+releaseTag.Substring(5):releaseTag.StartsWith("FINAL-")?releaseTag.Substring(6):releaseTag;
         Title="KHARVOX THIEF | "+releaseLabel;Width=980;Height=760;MinWidth=860;MinHeight=680;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=bg;Foreground=Brushes.White;FontFamily=new FontFamily("Segoe UI");FontSize=14;
         canvas.Background=bg;canvas.Margin=new Thickness(26);Content=canvas;
@@ -224,13 +224,12 @@ sealed class Launcher : Window {
             diagrams.Children.Add(image);
         }
         Heading(notes,"Quick controls");
-        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Squeeze the grip at that shoulder to draw or holster. With Manual reload on, take ammo from the opposite shoulder and bring it to the weapon.",14,Brushes.White);
+        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Squeeze the grip at that shoulder to draw or holster. With Manual reload on, take a fresh magazine from the opposite shoulder. Simply bring it to the weapon to reload. There is no mag eject button.",14,Brushes.White);
         basics.Margin=new Thickness(0,0,0,7);notes.Children.Add(basics);
         var leftHand=Text("In Left Hand Mode, move with the right stick, turn with the left and draw from the left shoulder. Vehicles, mounted guns and lockpicking keep their usual controls.",14,Brushes.White);
         leftHand.Margin=new Thickness(0,0,0,16);notes.Children.Add(leftHand);
         Heading(notes,"3D Cinema Game controller");
         notes.Children.Add(Text("Cinema switches between Xbox and Steam Frame when you press a button, squeeze a trigger or move a stick on the other controller. When your Steam desktop layout is empty, the launcher temporarily selects it to avoid keyboard bindings and restores normal Steam layout selection when Cinema ends. For other Steam layouts, select Gamepad to see Xbox prompts and use B to go back.",14,Brushes.White));
-        notes.Children.Add(Button("Open Steam controller layout",delegate{Open("steam://controllerconfig/1659420");}));
         notes.Children.Add(helpGroups);
         var logs=Button("Open logs",delegate{Directory.CreateDirectory(package.Logs);Open(package.Logs);});
         var helpActions=new StackPanel{Orientation=Orientation.Horizontal};
@@ -481,6 +480,13 @@ static class Program {
         }catch{}
     }
     [STAThread] static int Main(string[] args){
+        if(LauncherPlatform.IsWineOnLinux()){
+            LauncherPlatform.ShowLinuxNotice();
+            return 1;
+        }
+        return Run(args);
+    }
+    static int Run(string[] args){
         string report=null,dataRoot=null,settingsArgument=null;bool logging=false;LauncherPackage package=null;
         try{
             var options=new Dictionary<string,string>();string mode="",preview=null;int page=0;

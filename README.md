@@ -22,7 +22,7 @@ You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection**.
 ## Installation
 
 1. Install the PC game and connect your headset.
-2. Extract the KHARVOX THIEF beta ZIP to a writable folder and run `ThiefLauncher.exe`.
+2. Extract the release ZIP to a writable folder, open `KHARVOX-THIEF`, and run `ThiefLauncher.exe`.
 3. Pick your VR game options and hit the **Start** button within the launcher.
 
 **Do not start the game in Steam first!** The launcher will load it for you.

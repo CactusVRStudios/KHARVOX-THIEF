@@ -21,7 +21,7 @@ static class LauncherFiles {
  public static string Hash(Stream stream){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();}
  public static string Hash(string file){using(var s=File.OpenRead(file))return Hash(s);}
  public static string TextHash(string text){using(var s=new MemoryStream(Utf8.GetBytes(text)))return Hash(s);}
- public static bool ReleaseTag(string text){return Regex.IsMatch(text??"",@"\A(?:ALPHA-R(?=[0-9]*[1-9])[0-9]{3,}|BETA-(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\z");}
+ public static bool ReleaseTag(string text){return Regex.IsMatch(text??"",@"\A(?:ALPHA-R(?=[0-9]*[1-9])[0-9]{3,}|BETA-(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)|FINAL-1\.(?:0|[1-9][0-9]*))\z");}
  public static Dictionary<string,object> ReadJson(string file){return ParseJson(File.ReadAllText(file));}
  public static Dictionary<string,object> ParseJson(string text){var d=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(text);if(d==null)throw new InvalidDataException("Expected a JSON object.");return d;}
  public static void AtomicText(string file,string text){AtomicBytes(file,Utf8.GetBytes(text));}
