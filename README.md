@@ -15,17 +15,19 @@ An OpenXR VR mod for **UNCHARTED: Legacy of Thieves Collection** on Windows. Pla
 
 ## Requirements
 
-You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection** for Windows. We developed the mod using the Steam version. Compatibility with the Epic Games Store version and other versions is unknown.
+You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection**. The mod had been developed for the Steam version. Compatibility with the Epic Games Store version and other versions is unknown.
 
 [Installation](#installation) · [Controller bindings](#controller-bindings) · [Building from source](#building-from-source)
 
 ## Installation
 
-1. Install the PC game and connect your headset. Set your headset software as the active OpenXR runtime.
-2. Extract the KHARVOX THIEF beta ZIP to a writable folder and run `ThiefLauncher.exe`. See [GitHub Releases](https://github.com/CactusVRStudios/KHARVOX-THIEF/releases) for published packages.
-3. In **Game folder**, browse to the installation containing `u4.exe` and `tll.exe`. Choose your title and display mode in the launcher, then start the game.
+1. Install the PC game and connect your headset.
+2. Extract the KHARVOX THIEF beta ZIP to a writable folder and run `ThiefLauncher.exe`.
+3. Pick your VR game options and hit the **Start** button within the launcher.
 
-In **3D Cinema Game**, the cinema host keeps the same OpenXR session while either game supplies the screen image. The C64 loading screen appears between titles. Press a button, squeeze a trigger or move a stick to switch between Xbox and Steam Frame during play. For an Xbox controller with an empty Steam desktop layout, the launcher temporarily uses that context for native gamepad input and resumes normal Steam layout selection after the session.
+**Do not start the game in Steam first!** The launcher will load it for you.
+
+**3D Cinema Game** requires either a gamepad, such as an Xbox or PlayStation controller, or a Steam Frame Controller.
 
 ## Controller bindings
 
