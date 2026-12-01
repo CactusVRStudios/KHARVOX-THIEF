@@ -372,6 +372,7 @@ void update(safetyhook::Context& c){
   usable?predicted.position:primary.position,muzzle.position);
  const float span=circlevr::length(wrists[off].position-wrists[main].position);
  const float capture=twohand::gripReachMetres*alphaSettings().scale;
+ const float releaseDistance=twohand::gripReleaseMetres*alphaSettings().scale;
  // A missed pose suspends IK, not the held button. Fresh release still ends
  // the grab immediately; focus/weapon/session changes explicitly reset it.
  // Contact is the currently equipped weapon's wrist-to-muzzle capsule,
@@ -381,7 +382,7 @@ void update(safetyhook::Context& c){
  const bool magazinePress=manualReloadBlocksSupport(p);
  if(!magazinePress&&grabReady&&std::isfinite(squeeze)&&squeeze>=(support.grab.down?supportThreshold*.65f:supportThreshold))manualCockingYieldToSupport(p);
  const bool ammoReserved=magazinePress||manualCockingReserved(p);
- if(fresh||!inputValid)support.grab.update(inputValid,squeeze,supportThreshold,grabReady&&distance<=capture,ammoReserved,grabReady&&distance>capture);
+ if(fresh||!inputValid)support.grab.update(inputValid,squeeze,supportThreshold,grabReady&&distance<=capture,ammoReserved,grabReady&&distance>releaseDistance);
  const bool latched=support.grab.latched;
  // The provisional pistol locator can acquire aim, but must never pull the
  // left wrist into the known-wrong hip pose. Attach only with a qualified

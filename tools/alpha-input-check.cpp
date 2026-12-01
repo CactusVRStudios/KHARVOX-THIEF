@@ -1823,6 +1823,8 @@ int main(int argc,char** argv){try{
    require(!g.update(true,1,threshold,false)&&g.update(true,1,threshold,true),"held approach acquires immediately when contact becomes ready");
    g.update(true,0,threshold,true);
    require(g.update(true,1,threshold,true),"fresh near press grabs");
+   auto atDistance=[&](float metres){return g.update(true,1,threshold,metres<=twohand::gripReachMetres,false,metres>twohand::gripReleaseMetres);};
+   require(atDistance(.25f)&&atDistance(.3119f)&&!atDistance(.3121f)&&!atDistance(.25f)&&atDistance(.24f),"support releases at 31.2 cm and reacquires at 24 cm");
    require(g.update(true,1,threshold,false),"missing pose alone retains grip");
    require(!g.update(true,1,threshold,false,false,true)&&g.update(true,1,threshold,true),"distance releases support and held approach reattaches");
    require(!g.update(true,0,threshold,false),"release detaches regardless of distance");

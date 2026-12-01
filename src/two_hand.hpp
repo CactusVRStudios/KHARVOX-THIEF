@@ -9,6 +9,7 @@
 
 namespace thief::twohand {
 inline constexpr float gripReachMetres=.24f;
+inline constexpr float gripReleaseMetres=gripReachMetres*1.30f;
 using circlevr::Pose;using circlevr::Vec3;using circlevr::Quat;
 inline float segmentDistance(Vec3 p,Vec3 a,Vec3 b){
  const auto ab=b-a;const float squared=circlevr::dot(ab,ab);
