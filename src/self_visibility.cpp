@@ -10,14 +10,20 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <string_view>
 namespace thief {namespace {
 struct GearDraw {
  NativeObjectIdentity prop; // Owns the attachment to the player's rig.
  uintptr_t mesh{},slot{};uint8_t locator{};bool coil{};int inventorySlot{-1};
  NativeObjectIdentity strap{}; // When present, the drawable belongs to this child of prop.
+ bool characterCloth{};
 };
-struct Heads {std::unordered_map<uintptr_t,GearDraw> gear;uintptr_t handle{},player{},mesh{};uint32_t generation{};unsigned count{};std::array<uintptr_t,64> drawables{};};
+struct Heads {
+ std::unordered_map<uintptr_t,GearDraw> gear;
+ std::unordered_set<uint32_t> bodyGroups;
+ uintptr_t handle{},player{},mesh{};uint32_t generation{};unsigned count{};std::array<uintptr_t,64> drawables{};
+};
 std::atomic<std::shared_ptr<const Heads>> heads;
 std::atomic<uint64_t> nextPass{},activePass{};
 bool owned(const Heads& h,uintptr_t& player,uintptr_t& mesh){uint32_t gen{};
@@ -30,7 +36,7 @@ bool headAsset(uintptr_t drawable,uint32_t& hash,char (&name)[96]){
  static thread_local HeadAssetCache cache;
  return cache.lookup(drawable,activePass.load(std::memory_order_acquire),readMemory,[]()->const std::array<uint32_t,256>&{
   static const auto crc=[] {std::array<uint32_t,256> t{};readMemory(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))+gameRva(0x2a913c0,0x2bea360),t.data(),sizeof(t));return t;}();return crc;
- },hash,name,gameRva(0x178,0x170));
+ },hash,name,gameRva(0x178,0x170),alphaSettings().bodyVisibility==BodyVisibility::HandsOnly);
 }
 bool member(uintptr_t mesh,uintptr_t drawable,uint32_t hash){
  uintptr_t records{};uint32_t count{};
@@ -71,7 +77,13 @@ void collectGear(Heads& h){
     !readField(anim+0x18,rig)||!rig||!readField(rig+0x34,bones)||bones>2048||!readField(rig+0x58,labels)||!labels)return;
  auto collect=[&](NativeObjectIdentity id,int inventorySlot=-1){
   auto prop=resolveNativeIdentity(id,field);uint8_t locator{};uint32_t tag{};int16_t bone{};
-  if(!prop||identityAt(prop+gameRva(0x4c0,0x4e0))!=owner||!readField(prop+gameRva(0x678,0x688),locator)||locator>=count)return;
+  if(!prop||identityAt(prop+gameRva(0x4c0,0x4e0))!=owner)return;
+  uintptr_t clothType{};
+  if(alphaSettings().bodyVisibility==BodyVisibility::HandsOnly&&readField(prop,clothType)&&
+     clothType==base+gameRva(0x2a57ff0,0x2baf780)){
+   collectMesh(prop,GearDraw{.prop=id,.characterCloth=true});return;
+  }
+  if(!readField(prop+gameRva(0x678,0x688),locator)||locator>=count)return;
   auto entry=entries+size_t(locator)*48;
   if(!readField(entry+32,tag)||tag==0x61a48e01||tag==0xe446a2ce)return;
   GearDraw gear{.prop=id,.locator=locator,.inventorySlot=inventorySlot};
@@ -119,7 +131,8 @@ void filter(safetyhook::Context& c){
   if(prop&&resolveNativeIdentity(owner,field)==h->player&&
      (g.inventorySlot<0||currentInventorySlot(h->player,base,g.inventorySlot,g.prop,field,lostLegacy()))&&
      (g.coil?stowedRope(h->player,owner,base,field,lostLegacy())==g.prop:
-      identityAt(prop+gameRva(0x4c0,0x4e0))==owner&&readField(prop+gameRva(0x678,0x688),locator)&&locator==g.locator)){
+      identityAt(prop+gameRva(0x4c0,0x4e0))==owner&&
+       (g.characterCloth||(readField(prop+gameRva(0x678,0x688),locator)&&locator==g.locator)))){
    uintptr_t meshOwner=prop;
    if(g.strap.valid())
     meshOwner=attachedRifleStrap(prop,g.prop,base,field,lostLegacy())==g.strap?resolveNativeIdentity(g.strap,field):0;
@@ -133,13 +146,24 @@ void filter(safetyhook::Context& c){
  // A newly streamed LOD or relocated drawable can appear after camera commit.
  // Qualify that candidate, then prove it belongs to this player's CURRENT
  // mesh table. A similarly named NPC head is never enough to suppress it.
- if(!match&&!headAsset(c.rdi,hash,name))return;
+ if(!match){
+  const bool headOrWearable=headAsset(c.rdi,hash,name);
+  if(h->bodyGroups.contains(hash)&&!hasPreparedHands(h->mesh,c.rdi)){
+   uintptr_t player{},mesh{};
+   if(owned(*h,player,mesh)&&member(mesh,c.rdi,hash)){c.rflags|=uintptr_t(1)<<6;return;}
+  }
+  if(!headOrWearable)return;
+ }
  uintptr_t player{},mesh{};if(!owned(*h,player,mesh))return;
  if(!match||player!=h->player||mesh!=h->mesh){
   if(match&&!headAsset(c.rdi,hash,name))return;
-  if(const auto type=headAttachmentType(name)){
+  const auto type=headAttachmentType(name);
+  const bool wearable=alphaSettings().bodyVisibility==BodyVisibility::HandsOnly&&wornAttachmentAsset(name);
+  if(type||wearable){
+   // A shirt-named group on the main actor may share a drawable with hand
+   // skin. Only hide a whole garment here when it is a separate owned prop.
    if(!ownedHeadAttachment(player,{h->handle,h->generation},
-      reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)),type,c.rdi,hash,field,member,lostLegacy()))return;
+      reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)),type,c.rdi,hash,field,member,lostLegacy(),wearable))return;
   }else if(!member(mesh,c.rdi,hash))return;
   static std::atomic<unsigned> recovered{};if(recovered.fetch_add(1)<8)
    logf("ALPHA head submission resolved current owner/LOD asset=%s player=%p mesh=%p drawable=%p",name,(void*)player,(void*)mesh,(void*)c.rdi);
@@ -179,9 +203,11 @@ void updateAlphaSelfVisibility(const NativePlayerSample& player,bool active,bool
  for(unsigned i=0;i<count;++i){
   const auto group=records+i*0x250;uint32_t id{};unsigned char lods{};
   if(!readField(group+0x18,id)||!readField(group+0x242,lods)||!lods||lods>12)continue;
+   if(alphaSettings().bodyVisibility==BodyVisibility::HandsOnly)h->bodyGroups.insert(id);
   for(unsigned j=0;j<lods;++j){
    uintptr_t drawable{};uint32_t hash{};char name[96]{};
-   if(!readField(group+j*32,drawable)||!drawable||!headAsset(drawable,hash,name)||hash!=id||headAttachmentType(name))continue;
+   if(!readField(group+j*32,drawable)||!drawable||!headAsset(drawable,hash,name)||hash!=id||headAttachmentType(name)||
+      (alphaSettings().bodyVisibility==BodyVisibility::HandsOnly&&wornAttachmentAsset(name)))continue;
    if(h->count<h->drawables.size())h->drawables[h->count++]=drawable;
    if(j==0&&(!previous||previous->mesh!=mesh||previous->count==0))logf("ALPHA owned self-view mesh identified asset=%s id=%08x lods=%u; body group retained",name,id,lods);
   }

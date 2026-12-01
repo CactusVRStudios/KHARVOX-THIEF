@@ -192,6 +192,10 @@ int main(){
  auto hairOwned=[&]{return thief::ownedHeadAttachment(player,{playerNode,7},base,hairType,draw,0xf106b4ba,field,
   [&](uintptr_t m,uintptr_t d,uint32_t h){return m==mesh&&d==draw&&h==0xf106b4ba;});};
  expect(hairOwned()&&!maskOwned(),"Cassie's attached hair uses the cloth actor");
+ auto garment=[&](const char* name,bool legacy){
+  return thief::ownedHeadAttachment(player,{playerNode,7},base,0,draw,0xa96be770,field,membership,legacy,thief::wornAttachmentAsset(name));
+ };
+ expect(garment("prison-drake-shirt-cloth",false)&&!garment("pistol-base",false),"only named worn props qualify on Nathan's layout");
  fields[prop+0x4c8]=8;expect(!hairOwned(),"other player's hair remains visible");fields[prop+0x4c8]=7;
  fields[prop]=base+0x27d1648;expect(!hairOwned(),"wrong hair actor type rejected");
  expect(maskOwned(),"owned attached mask qualified without modifying prop");
@@ -211,7 +215,9 @@ int main(){
  auto legacyHair=[&]{return thief::ownedHeadAttachment(player,{playerNode,7},base,chloeHair,draw,0x05f33116,field,
   [&](uintptr_t m,uintptr_t d,uint32_t h){return m==mesh&&d==draw&&h==0x05f33116;},true);};
  expect(legacyHair(),"Chloe's current attached hair");
+ expect(garment("chloe-srilanka-scarf-cloth",true)&&garment("chloe-bracelet-prop",true)&&!garment("smart-phone-chloe",true),"Chloe's attached clothing and accessories");
  fields[prop+0x4e8]=8;expect(!legacyHair(),"another lifetime's hair remains visible");
+ expect(!garment("chloe-srilanka-scarf-cloth",true),"another actor's scarf stays visible");
  std::printf("%s hot-hook checks; concurrent snapshots=%llu; native identity/ownership checks retained\n",ok?"PASS":"FAIL",(unsigned long long)accepted.load());
  return ok?0:1;
 }

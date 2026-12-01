@@ -3,6 +3,11 @@
 
 #include <string_view>
 namespace thief {
+inline bool wornAttachmentAsset(std::string_view asset){
+ for(auto part:{"cloth","-scarf","-bracelet","-necklace","-kurta","-bandage","-blanket","-jacket","-shirt","-holster","-wristwatch","-tie"})
+  if(asset.find(part)!=asset.npos)return true;
+ return false;
+}
 inline bool bodyGearBone(std::string_view name){
  for(auto token:{"holster","strap","flashlight_attach","bandolier","sling","scabbard","rope_coil"})
   if(name.find(token)!=name.npos)return true;
@@ -58,10 +63,10 @@ constexpr uintptr_t headAttachmentType(std::string_view asset){
 }
 template<class Read,class Member>
 bool ownedHeadAttachment(uintptr_t player,NativeObjectIdentity owner,uintptr_t base,
- uintptr_t type,uintptr_t drawable,uint32_t hash,Read&& read,Member&& member,bool legacy=false){
+ uintptr_t type,uintptr_t drawable,uint32_t hash,Read&& read,Member&& member,bool legacy=false,bool namedWearable=false){
  uintptr_t ctl{},vt{},records{};uint32_t count{};NativeObjectIdentity ctlOwner{};
  const uintptr_t propControl=legacy?0x1b10:0x18a0,parentSlot=legacy?0x4e0:0x4c0;
- if(!type||!player||resolveNativeIdentity(owner,read)!=player||
+ if((!type&&!namedWearable)||!player||resolveNativeIdentity(owner,read)!=player||
     !read(player+propControl,ctl)||!ctl||!read(ctl,vt)||vt!=base+(legacy?0x2904088:0x27c14f8)||
     !read(ctl+0x68,ctlOwner.handle)||!read(ctl+0x70,ctlOwner.generation)||ctlOwner!=owner||
     !read(ctl+0x58,count)||!count||count>64||!read(ctl+0x60,records)||!records)return false;
@@ -69,7 +74,7 @@ bool ownedHeadAttachment(uintptr_t player,NativeObjectIdentity owner,uintptr_t b
   const auto entry=records+i*0x28;NativeObjectIdentity propId{},parent{};
   if(!read(entry+8,propId.handle)||!read(entry+0x10,propId.generation))continue;
   const auto prop=resolveNativeIdentity(propId,read);uintptr_t mesh{};
-  if(!prop||!read(prop,vt)||vt!=base+type||
+  if(!prop||(type&&(!read(prop,vt)||vt!=base+type))||
      !read(prop+parentSlot,parent.handle)||!read(prop+parentSlot+8,parent.generation)||parent!=owner||
      !read(prop+0x198,mesh)||!mesh||!member(mesh,drawable,hash))continue;
   uintptr_t currentCtl{},currentRecords{};uint32_t currentCount{};

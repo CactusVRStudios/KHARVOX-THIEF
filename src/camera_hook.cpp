@@ -148,7 +148,7 @@ void commitCamera(safetyhook::Context& ctx){
   const auto posture=thief::crouchViewHeight(settings.avatarEyeHeight,(head.position.y-origin.position.y)*settings.scale,depth,
    crouching&&thief::freeCoverButtonCrouch(actor),crouching&&thief::freeCoverCrouchBlocked(actor),.25f*settings.scale,settings.scale);
   auto offset=circlevr::rotate(game,{0,groundPosture?posture.height:settings.avatarEyeHeight,settings.avatarEyeForward});
-  values[0]=actor.root[0]+offset.x;values[1]=actor.root[1]+offset.y;values[2]=actor.root[2]+offset.z;
+  values[0]=actor.root[0]+offset.x;values[1]=actor.root[1]+offset.y+thief::recenterLiftMetres*settings.scale;values[2]=actor.root[2]+offset.z;
  }
  auto relative=circlevr::normalize(circlevr::conjugate(origin.orientation)*head.orientation);
  // Camera basis differs from XR by a half-turn around local Y: yaw is retained,

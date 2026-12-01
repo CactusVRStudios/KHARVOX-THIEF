@@ -726,7 +726,8 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   if(cocking.suppressLeft)out.wButtons&=~XINPUT_GAMEPAD_LEFT_SHOULDER;
   if(vr&&(cocking.suppressFire||manualCockingNeedsChamber(actor)))out.bRightTrigger=0;
   const bool inspecting=vr&&nativeHands&&firstPersonActive()&&out.bLeftTrigger>0&&!scene.nativeMovieOverlay&&
-   !strcmp(scene.name,"CameraControlZoom")&&!strcmp(actor.state,".?AVGunMove@Player@@");
+   !strcmp(scene.name,"CameraControlZoom")&&!strcmp(actor.state,".?AVGunMove@Player@@")&&
+   portraitZoomAllowed(gameBinary()==GameBinary::ThiefsEnd,actor.rootValid,actor.root);
   const bool trackedMovement=vr&&sample.focused&&sample.headTracked&&mapped.valid;
   if(vr&&nativeHands&&firstPersonActive()){
    if(handMode==NativeHandMode::Reach)out.sThumbLX=out.sThumbLY=out.sThumbRX=out.sThumbRY=0;
@@ -818,7 +819,9 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  const WORD promptedFace=publishControllerPromptContext(route,physical,now,attachedRope(player.state)||groundRope,ledgeAction,meleeHint,owner,route==InputRoute::Gameplay&&std::string_view(player.state)==".?AVScript@Player@@",swordDuel,swapHands);
  const bool cutscene=(route==InputRoute::Cinema||route==InputRoute::CinematicActions)&&scene.kind==NativeScene::Cutscene&&!scene.mainMenu&&!scene.loading&&!scene.document;
  const bool carryingHeavy=combat&&heavyWeaponState(player.state);
- auto mapped=mapper.update(sample,route,options,now,firearm,attachedRope(player.state),groundRope,nativeUnarmed,nativeHands,owner,ledgeAction,promptedFace,cutscene,carryingHeavy,duelPhase);auto xr=mapped.pad;const bool valid=mapped.valid;
+ const bool keycard=gameplay&&!firearm&&!groundRope&&!attachedRope(player.state)&&u4KeycardInteraction(player);
+ const bool unarmedLT=keycard?unarmedControllerHands(player):nativeUnarmed&&(nativeHands||portraitZoomAllowed(true,player.rootValid,player.root));
+ auto mapped=mapper.update(sample,route,options,now,firearm,attachedRope(player.state),groundRope,unarmedLT,nativeHands,owner,ledgeAction,promptedFace,cutscene,carryingHeavy,duelPhase,keycard&&unarmedLT);auto xr=mapped.pad;const bool valid=mapped.valid;
  static bool wheelActionArmed{},wheelActionHeld{};
  const int vertical=std::abs(int(xr.sThumbLY));
  if(!wheel||!valid||!mapped.axesReady[0]){
@@ -952,7 +955,8 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  // Also cover a real gamepad/stale controller sample at this merge boundary.
  // The authored reach owns translation; deliberate LT and cancel stay intact.
  const bool inspecting=gameplay&&nativeHands&&firstPersonActive()&&out.bLeftTrigger>0&&player.rootValid&&!scene.document&&!scene.nativeMovieOverlay&&
-  !strcmp(scene.name,"CameraControlZoom")&&std::string_view(player.state)==".?AVGunMove@Player@@";
+  !strcmp(scene.name,"CameraControlZoom")&&std::string_view(player.state)==".?AVGunMove@Player@@"&&
+  portraitZoomAllowed(gameBinary()==GameBinary::ThiefsEnd,player.rootValid,player.root);
  const bool journal=scene.document&&scene.journal&&documentInputRoute(route);
  const SHORT journalX=journal&&!scene.documentTransition&&!scene.documentText?out.sThumbRX:0;
  const SHORT journalY=journal&&!scene.documentTransition&&!scene.documentText?out.sThumbRY:0;

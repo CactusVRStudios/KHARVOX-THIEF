@@ -135,6 +135,8 @@ sealed class Launcher : Window {
         Number(movement,"index_grip_force","Index grip pressure",.05,.8,
             "Sets how firmly you squeeze an Index controller to activate its grip.");
         var input=Page("VR Options",nav,pageHost,helpGroups);
+        ChoiceField(input,"body_visibility","Body Visibility",new[]{new Choice("arms_only","Body IK"),new Choice("hands_only","Hands Only")},
+            "In Full VR, Body IK shows your tracked arms and hands. Hands Only shows your hands and hides worn clothing and accessories.");
         Bool(input,"game_hud","Game HUD",
             "Shows the game’s on-screen indicators.");
         Bool(input,"gun_laser","Gun Laser",
@@ -166,8 +168,6 @@ sealed class Launcher : Window {
         Bool(development,"temporal_aa","Separate TAA history per eye (experimental)",
             "Keeps separate anti-aliasing histories for the left and right eye.");
         Heading(development,"Body and tracking");
-        ChoiceField(development,"body_visibility","Body visibility",new[]{new Choice("full_body","Full Body"),new Choice("arms_only","Arms Only"),new Choice("hands_only","Hands Only")},
-            "Show your full body, arms or hands in Full VR.");
         Bool(development,"forced_cover","Forced Cover",
             "Snaps the character to cover using the game’s original controls.");
         Bool(development,"forced_cover_camera","Forced Cover Camera",

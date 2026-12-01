@@ -438,7 +438,7 @@ bool firstPersonView(const NativePlayerSample& player,Pose& view,bool movementBa
   // Input/target queries can run before the next Camera::Commit. Use the
   // current evaluated head, not last frame's standing or pre-reach eye.
   const float height=rig.heightKnown?rig.standingJointHeight:alphaSettings().avatarEyeHeight;
-  view.position=nativeHandPosition(player,height,false,GetTickCount64())+Vec3{0,.08f*alphaSettings().scale,0};
+  view.position=nativeHandPosition(player,height,false,GetTickCount64())+Vec3{0,neckClearanceMetres*alphaSettings().scale,0};
  }
  if(rig.body==player.body)
   view.position.y+=mountedEyeLift(lostLegacy()&&alphaSettings().firstPerson&&!alphaFlatTestEnabled()&&!cinemaGame(),player.body,alphaSettings().scale);
@@ -1271,7 +1271,7 @@ bool applyFirstPersonCamera(const NativePlayerSample& player,const SceneSample& 
  // centering and never follows animated neck roll/pitch. Apply BEFORE cover
  // blending/carrier publication so cached hand and camera anchors contain it
  // exactly once; the native body/collision dimensions remain unchanged.
- if(bodyFirstPerson)anchor.y+=.08f*s.scale;
+ if(bodyFirstPerson)anchor.y+=neckClearanceMetres*s.scale;
  // Ease only the discrete cover posture offset. Current root translation
  // and every HMD/roomscale sample remain immediate, including during the
  // blend. Cover's settled head offset already eases native lean/aim changes.
@@ -1329,14 +1329,14 @@ bool applyFirstPersonCamera(const NativePlayerSample& player,const SceneSample& 
   if(reports<80&&now>=next){next=now+500;++reports;Vec3 headJoint{};const bool cached=jointPosition(player,headJoint);
    logf("ALPHA native hand camera head=%d state=%s root=(%.4f %.4f %.4f) joint=(%.4f %.4f %.4f) eye=(%.4f %.4f %.4f) residual=%.6f; no free-movement offset",
     cached,player.state,root.x,root.y,root.z,headJoint.x,headJoint.y,headJoint.z,anchor.x,anchor.y,anchor.z,
-    cached?circlevr::length(anchor-headJoint-Vec3{0,.08f*s.scale,0}):-1.f);
+    cached?circlevr::length(anchor-headJoint-Vec3{0,neckClearanceMetres*s.scale,0}):-1.f);
   }
  }
  static unsigned ropeNeckReports{};static uint64_t nextRopeNeckReport{};
  Vec3 ropeHead{};
  if(bodyFirstPerson&&ropeNeck&&ropeNeckReports<64&&now>=nextRopeNeckReport&&jointPosition(player,ropeHead)){
   ++ropeNeckReports;nextRopeNeckReport=now+250;
-  const auto residual=anchor-ropeHead-Vec3{0,.08f*s.scale,0}-rig.actionView.correction-rig.coverShift;
+  const auto residual=anchor-ropeHead-Vec3{0,neckClearanceMetres*s.scale,0}-rig.actionView.correction-rig.coverShift;
   logf("ALPHA rope neck n=%u state=%s head=(%.4f %.4f %.4f) view=(%.4f %.4f %.4f) residual=%.6f blend=%.5f; evaluated neck, level view, no centered hanging lock",
    ropeNeckReports,player.state,ropeHead.x,ropeHead.y,ropeHead.z,anchor.x,anchor.y,anchor.z,circlevr::length(residual),circlevr::length(rig.actionView.correction));
  }
@@ -1582,7 +1582,7 @@ CrouchEyeAdjustment firstPersonCrouchTargets(const NativePlayerSample& p,float d
  const auto view=crouchViewHeight(reference,physical,depth,button,blocked,.25f*s.scale,s.scale);
  const float height=view.height;
  result.depth=depth;result.baseHeight=view.base;result.physicalY=view.physical;
- const float wanted=p.root[1]+rig.coverCarrier.floor.y+height+.08f*s.scale+rig.coverShift.y+rig.actionView.correction.y;
+ const float wanted=p.root[1]+rig.coverCarrier.floor.y+height+neckClearanceMetres*s.scale+rig.coverShift.y+rig.actionView.correction.y;
  result.delta={0,wanted-head.position.y,0};
  if(!finite(result.delta)||std::abs(result.delta.y)>1.4f*s.scale)return {};
  for(auto& pose:poses)pose.position=pose.position+result.delta;

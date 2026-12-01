@@ -1216,6 +1216,25 @@ int main(int argc,char** argv){try{
   puts("Shoulder grabs: Quest/Index edges, reach/yaw, no held/focus/tracking replay, fire/melee priority, unassigned left side passed (offline).");return 0;
  }
  if(argc==2&&!strcmp(argv[1],"--rope-trigger")){
+  {
+   MotionMapper mapper;MotionMappingOptions options;auto sample=neutral(hands::Profile::Touch);
+   float ordinary[]{-57.6306f,7.0383f,-112.8138f},keycard[]{-17.2383f,4.0047f,-18.3051f},portrait[]{600.1444f,166.6027f,-716.7717f};
+   auto auction=[] {return true;};auto other=[] {return false;};
+   float retry[]{-14.691f,4.f,-5.781f};
+   require(keycardInteractionArea(true,keycard,other)&&!portraitZoomAllowed(true,true,keycard)&&portraitZoomAllowed(true,true,portrait),"card and portrait LT routes");
+   require(keycardInteractionArea(true,retry,auction)&&!keycardInteractionArea(true,retry,other)&&!portraitZoomAllowed(true,true,retry),"recorded ballroom retry requires auction outfit outside first approach");
+   {MotionMapper card;for(int tick=100;tick<=164;tick+=16){
+    sample.tick=tick;sample.hands[0].trigger=(tick==116||tick==148)?1.f:0.f;
+    auto input=card.update(sample,InputRoute::Combat,options,tick,false,false,false,true,false,{},false,0,false,false,DuelPhase::Inactive,true);
+    require(!input.ropeTrigger&&!(input.pad.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)&&input.pad.bLeftTrigger==(sample.hands[0].trigger?255:0),"first and repeat card presses send LT without rope LB");
+   }}
+   const bool interaction=keycardInteractionArea(true,ordinary,auction)||portraitZoomAllowed(true,true,ordinary);
+   for(unsigned tick:{100u,116u,132u,148u}){
+    sample.tick=tick;sample.hands[0].trigger=(tick==116||tick==132)?1.f:0.f;
+    const auto m=mapper.update(sample,InputRoute::Combat,options,tick,false,false,false,interaction,false);
+    require(!m.pad.bLeftTrigger&&bool(m.pad.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)==(sample.hands[0].trigger>0),"stationary empty-hand LT holds and releases only native rope");
+   }
+  }
   for(auto profile:{hands::Profile::Touch,hands::Profile::Index})for(auto route:{InputRoute::Gameplay,InputRoute::Combat}){
    MotionMapper mapper;MotionMappingOptions options;auto s=neutral(profile);uint64_t now=100;
    auto step=[&]{s.tick=now+=16;return mapper.update(s,route,options,now,true);};
@@ -1251,6 +1270,12 @@ int main(int argc,char** argv){try{
    }
   }
   {
+   float keycard[]{-17.238298f,4.004713f,-18.305122f};
+   require(!portraitZoomAllowed(true,true,keycard),"recorded U4 keycard reach");
+   float canvas[]{600.1444f,166.6027f,-716.7717f};
+   require(portraitZoomAllowed(true,true,canvas)&&!portraitZoomAllowed(false,true,canvas)&&!portraitZoomAllowed(true,false,canvas),"only the U4 Founders puzzle permits portrait zoom");
+   canvas[1]+=5;require(!portraitZoomAllowed(true,true,canvas),"outside puzzle floor");
+   canvas[1]-=5;canvas[0]+=26;require(!portraitZoomAllowed(true,true,canvas),"outside puzzle rooms");
    require(portraitPoseMatches(3,3,100,110,120)&&!portraitPoseMatches(3,4,100,110,120)&&
     !portraitPoseMatches(3,3,100,0,120)&&!portraitPoseMatches(3,3,100,200,201),"portrait camera owner, LT release and stale pose");
    require(portraitInspectionFresh(100,200)&&!portraitInspectionFresh(100,201)&&

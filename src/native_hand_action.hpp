@@ -8,6 +8,7 @@
 namespace thief {
 // Empty-hand evidence is independent of cosmetic finger eligibility. Script
 // handoffs can retain LT while native animation owns the entire upper body.
+bool u4KeycardInteraction(const NativePlayerSample&);
 bool unarmedControllerHands(const NativePlayerSample&);
 enum class NativeHandMode { None, Reach, Ladder };
 NativeHandMode nativeHandMode(const NativePlayerSample&);

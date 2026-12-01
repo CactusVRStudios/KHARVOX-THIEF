@@ -10,6 +10,13 @@ int main(int argc,char** argv){
  region.arms={BodyVisibilityRegion::Arm{{.2f,1.5f,0},{.42f,1.27f,0},{.58f,1.1f,0},{.63f,1.05f,0}},BodyVisibilityRegion::Arm{{-.2f,1.5f,0},{-.42f,1.27f,0},{-.58f,1.1f,0},{-.63f,1.05f,0}}};
  region.pelvis={0,1.05f,0};
  assert(region.valid());
+ assert(handSkinMaterial("objects/characters/drake/newarm-ingame:default,shader"));
+ assert(handSkinMaterial("objects/characters/chloe/chloe-arms:default,shader"));
+ assert(!handSkinMaterial("objects/characters/chloe/chloe-arm-bandage-clean:default,shader"));
+ assert(!handSkinMaterial("objects/characters/chloe-arms/chloe-kurta:default,shader"));
+ assert(!handSkinMaterial(""));
+ assert(!region.triangle({.64f,1.04f,0},{.64f,1.03f,0},{.57f,1.11f,0},BodyVisibility::HandsOnly));
+ assert(!region.triangle({.64f,1.04f,0},{.64f,1.03f,0},{-.64f,1.04f,0},BodyVisibility::HandsOnly));
  for(auto mode:{BodyVisibility::ArmsOnly,BodyVisibility::HandsOnly}){
   assert(region.contains({.64f,1.04f,0},mode));assert(region.contains({-.64f,1.04f,0},mode));
   assert(!region.contains({0,1.25f,0},mode));

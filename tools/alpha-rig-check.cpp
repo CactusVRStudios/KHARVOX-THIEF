@@ -1105,6 +1105,7 @@ int main(int argc,char** argv){
     for(float neutral:{1.7f,1.05f}){
      head.position={0,neutral,0};recenterFirstPerson();apply(".?AVMove@Player@@");
      const float baseline=pose[1];
+     require(closeFloat(baseline-p.root[1],1.3925f+.08f+.05f),"recenter raises the previous neutral eye by 5 cm at either headset height");
      for(const char* state:{".?AVMove@Player@@",".?AVGunMove@Player@@"}){
       for(float offset:{0.f,.1f,.15f,.3f,.8f,.15f,.03f,-.03f,-.05f,-.15f,-.6f,-.05f,0.f}){
        head.position.y=neutral+offset;head.orientation=Quat::fromAxisAngle({0,1,0},.4f);apply(state);
@@ -1130,7 +1131,7 @@ int main(int argc,char** argv){
     using namespace thief;using namespace circlevr;
     auto& input=hands::testHands;input.focused=input.headTracked=true;input.session=1;input.tick=GetTickCount64();
     for(auto& h:input.hands){h.tracked=true;h.grip.orientation.w=1;h.grip.position={.2f,1.4f,-.3f};}
-    const Vec3 clearance{0,.08f,0};
+    const Vec3 clearance{0,.13f,0};
     auto rootPosition=[&]{return Vec3{p.root[0],p.root[1],p.root[2]};};
     auto eye=[&]{return Vec3{pose[0],pose[1],pose[2]};};
     worlds[1].p=rootPosition()+Vec3{0,1.3925f,0};apply(".?AVMove@Player@@");
@@ -1328,7 +1329,7 @@ int main(int argc,char** argv){
       memcpy(p.rootRotation,&tilt,sizeof(tilt));
       const Vec3 neck=Vec3{p.root[0],p.root[1],p.root[2]}+circlevr::rotate(tilt,{.08f,1.1f,.2f});
       worlds[1].p=neck;Sleep(3);apply(state);
-      maxError=std::max(maxError,circlevr::length(Vec3{pose[0],pose[1]-.08f,pose[2]}-neck));
+      maxError=std::max(maxError,circlevr::length(Vec3{pose[0],pose[1]-.13f,pose[2]}-neck));
       const auto up=circlevr::rotate(Quat{pose[4],pose[5],pose[6],pose[7]},{0,1,0});
       require(std::abs(up.y-1)<.0001f,"pendulum body pitch/roll never tilts VR horizon");
      }
@@ -1352,7 +1353,7 @@ int main(int argc,char** argv){
    }
    if(!strcmp(argv[1],"--boxing-roomscale")){
     worlds[1].p={10.2f,3.1f,5.1f};apply(".?AVStrafeMelee@Player@@");
-    require(closeFloat(pose[0],10)&&closeFloat(pose[2],5)&&closeFloat(pose[1],3.4725f),"boxing uses centered avatar reference height plus8cm, not animated hunched head");
+    require(closeFloat(pose[0],10)&&closeFloat(pose[2],5)&&closeFloat(pose[1],3.5225f),"boxing uses centered avatar reference height plus 13 cm, not animated hunched head");
     circlevr::Quat orientation{};
     require(thief::firstPersonStandingWalkOrientation(p,orientation),"boxing stance has ground heading despite generic classification");
     auto& sample=thief::hands::testHands;sample.focused=true;sample.tick=GetTickCount64();
@@ -1397,12 +1398,12 @@ int main(int argc,char** argv){
     head.position.y-=.3f;worlds[1].p={10,2.75f,5};apply(".?AVCover@Player@@");
     for(unsigned i=0;i<44;++i){Sleep(25);apply(".?AVCover@Player@@");}
     const float crouched=pose[1];
-    require(std::abs(crouched-2.845f)<.002f,"cover entry stays at settled neck plus clearance and bounded physical crouch");
+    require(std::abs(crouched-2.895f)<.002f,"cover entry stays at settled neck plus clearance and bounded physical crouch");
     head.position.y+=.3f;apply(".?AVCover@Player@@");
     require(std::abs(pose[1]-crouched-.05f)<.002f,"standing up raises view immediately over low cover without native aim");
-    require(std::abs(pose[1]-2.895f)<.002f,"cover view returns to natural neck anchor, not standing reference height");
+    require(std::abs(pose[1]-2.945f)<.002f,"cover view returns to natural neck anchor, not standing reference height");
     head.position.y+=.12f;apply(".?AVCover@Player@@");
-    require(std::abs(pose[1]-3.015f)<.002f,"physical tiptoe raises cover eye directly above neck");
+    require(std::abs(pose[1]-3.065f)<.002f,"physical tiptoe raises cover eye directly above neck");
     head.position.y-=.12f;apply(".?AVCover@Player@@");
     const float beforeBob=pose[1];worlds[1].p.y-=.2f;apply(".?AVCover@Player@@");
     require(std::abs(pose[1]-beforeBob)<.002f,"authored cover effort cannot lower physical eye");
@@ -1478,7 +1479,7 @@ int main(int argc,char** argv){
     request.update(false,true,true,0,1,2300);require(!request.pending,"focus or owner loss cancels immediately");
     worlds[1].p={10,3.3925f,5};apply(".?AVMove@Player@@");
     for(unsigned i=0;i<24;++i){Sleep(25);apply(".?AVMove@Player@@");}
-    require(std::abs(pose[1]-3.4725f)<.002f,"leaving cover retains original standing calibration");
+    require(std::abs(pose[1]-3.5225f)<.002f,"leaving cover retains original standing calibration");
     puts("Production cover peek: neck/physical height, gaze continuity, native corner direction and input guards passed (offline only).");return 0;
    }
    if(!strcmp(argv[1],"--free-crouch-roomscale")){
@@ -1501,7 +1502,7 @@ int main(int argc,char** argv){
     require(thief::firstPersonUpperFrame(p,entry,entryAnchored,entryEpoch)&&!entryEpoch,
      "crouch entry stays live/upright rather than waiting850ms or caching a standing pose");
     require(closeFloat(pose[0],10)&&closeFloat(pose[2],5),"free crouch remains centered on the actor");
-    require(closeFloat(pose[1],3.2225f),"free crouch eye uses native pelvis drop plus8cm, not bent neck height");
+    require(closeFloat(pose[1],3.2725f),"free crouch eye uses native pelvis drop plus 13 cm, not bent neck height");
     sample.tick=GetTickCount64();circlevr::Pose weaponAim;
     require(thief::firstPersonHand(1,true,weaponAim),"crouch retains dominant weapon aim pose instead of generic-state rejection");
     require(thief::firstPersonHand(0,false,weaponAim),"crouch retains support-hand pose for two-hand contact");
@@ -1560,15 +1561,15 @@ int main(int argc,char** argv){
      require(thief::firstPersonArmTargets(p,targets,tracked,&carrier),"physical crouch frame prepares its shared floor");}
     apply(crouch);
     require(thief::firstPersonUpperFrame(p,upper,anchored,epoch),"physical crouch keeps the shared floor carrier");
-    if(!closeFloat(pose[1]-upper.position.y,1.3925f+.08f-.3f))
-     std::fprintf(stderr,"Physical crouch height: eye=%.7f upper=%.7f difference=%.7f expected=%.7f\n",pose[1],upper.position.y,pose[1]-upper.position.y,1.3925f+.08f-.3f);
-    require(closeFloat(pose[1]-upper.position.y,1.3925f+.08f-.3f),"physical crouch follows lowered body with at most5cm extra lowering");
+    if(!closeFloat(pose[1]-upper.position.y,1.3925f+.13f-.3f))
+     std::fprintf(stderr,"Physical crouch height: eye=%.7f upper=%.7f difference=%.7f expected=%.7f\n",pose[1],upper.position.y,pose[1]-upper.position.y,1.3925f+.13f-.3f);
+    require(closeFloat(pose[1]-upper.position.y,1.3925f+.13f-.3f),"physical crouch follows lowered body with at most5cm extra lowering");
     // Camera reads the already evaluated pelvis. It must use the extra leg
     // solve's38cm once, never apply another fixed drop to that same world root.
     thief::testCrouchButton=true;head.position.y+=.4f;
     thief::recenterFirstPerson();worlds[0].p={p.root[0],p.root[1]+.17f,p.root[2]};
     put(anim,0x70,uint64_t(0xf));apply(crouch);
-    require(closeFloat(pose[1]-p.root[1],.8425f),"camera follows evaluated deeper pelvis by38cm exactly once");
+    require(closeFloat(pose[1]-p.root[1],.8925f),"camera follows evaluated deeper pelvis by38cm exactly once");
     // Reproduce the child tunnel failure: native Crouch remains because the
     // overhead probe is blocked, but A/Toggle has already been released.
     thief::testCrouchBlocked=true;thief::testCrouchButton=false;
@@ -1601,7 +1602,7 @@ int main(int argc,char** argv){
     require(thief::firstPersonRoomscaleInput(p,axes,.02f),"restored tunnel crouch keeps normal VR movement input");
     require(pose[1]<=tunnelEye+.0001f,"crouch re-entry cannot reintroduce a standing eye");
     thief::testCrouchBlocked=false;head.position.y-=.3f;apply(crouch);
-    require(closeFloat(pose[1]-p.root[1],.9925f),"leaving low geometry permits15cm rise above still-crouched body");
+    require(closeFloat(pose[1]-p.root[1],1.0425f),"leaving low geometry permits15cm rise above still-crouched body");
     thief::testCrouchButton=true;apply(crouch);
     // Entry still follows the accepted lowering. Once settled, animated
     // foot reach must not lift/lower the view again on each crouched step.
@@ -1624,7 +1625,7 @@ int main(int argc,char** argv){
       thief::commitFirstPersonCrouchEye(p,adjusted);
       worlds[0].p={p.root[0],p.root[1]+floor.y+.8f-depth,p.root[2]};apply(crouch);
       require(closeFloat(pose[1],carrier.position.y),"crouch camera uses same solved frame as hands on stairs and boat");
-      require(closeFloat(pose[1]-upper.position.y,1.3925f+.08f-depth),"eye stays above upright torso, not stale settled crouch height");
+      require(closeFloat(pose[1]-upper.position.y,1.3925f+.13f-depth),"eye stays above upright torso, not stale settled crouch height");
      }
      float heldDepth{};bool settled=false;float minEye=1e9f,maxEye=-1e9f;
      for(unsigned n=0;n<105;++n){
@@ -1650,12 +1651,12 @@ int main(int argc,char** argv){
       const auto chestInRoot=thief::encodeVisualRoot(solvedRoot,stableChest);
       const auto rebuilt=circlevr::compose(solvedRoot,chestInRoot);
       require(closeFloat(rebuilt.position.y-upper.position.y,1.1f-viewDepth),"upper body counters leg bob in persistent locals");
-      require(closeFloat(carrier.position.y-rebuilt.position.y,1.3925f+.08f-1.1f),"eye remains above the stabilized chest");
+      require(closeFloat(carrier.position.y-rebuilt.position.y,1.3925f+.13f-1.1f),"eye remains above the stabilized chest");
       require(closeFloat(targets[0].position.y-carrier.position.y,-.25f),"crouched hand stays fixed relative to stabilized view");
       thief::commitFirstPersonCrouchEye(p,adjusted);
       worlds[0].p=solvedRoot.position;apply(crouch);
       require(closeFloat(pose[1],carrier.position.y),"camera commit cannot restore crouched head bob");
-      if(epoch){minEye=std::min(minEye,pose[1]);maxEye=std::max(maxEye,pose[1]);require(closeFloat(pose[1]-upper.position.y,1.3925f+.08f-heldDepth),"stairs/boat move floor, never recalibrate duck depth");}
+      if(epoch){minEye=std::min(minEye,pose[1]);maxEye=std::max(maxEye,pose[1]);require(closeFloat(pose[1]-upper.position.y,1.3925f+.13f-heldDepth),"stairs/boat move floor, never recalibrate duck depth");}
      }
      if(!settled||maxEye-minEye<=.003f)printf("Crouch floor fixture platform=%d settled=%d range=%f\n",platform,settled,maxEye-minEye);
      require(settled&&maxEye-minEye>.003f,"stable posture still follows real stairs/platform height");
@@ -1708,7 +1709,7 @@ int main(int argc,char** argv){
     worlds[0].p={10,2.65f,4.88f};
     worlds[1].p={10.005f,3.1275f,4.93f};apply(".?AVMove@Player@@");
     require(closeFloat(pose[0],10)&&closeFloat(pose[2],5),"stealth uses centered ground pivot");
-    require(closeFloat(pose[1],3.3225f),"upright stealth eye uses child reference above low pelvis plus8cm, not the bent head");
+    require(closeFloat(pose[1],3.3725f),"upright stealth eye uses child reference above low pelvis plus 13 cm, not the bent head");
     circlevr::Quat directHeading{};
     require(thief::firstPersonStandingWalkOrientation(p,directHeading),"free stealth movement uses direct input speed despite retained low collision posture");
     auto& sample=thief::hands::testHands;sample.focused=true;sample.tick=GetTickCount64();
@@ -1731,7 +1732,7 @@ int main(int argc,char** argv){
     puts("Stealth roomscale, upright child posture, direct movement and traversal exclusions passed (offline only).");return 0;
    }
    worlds[1].p={10,3.3925f,5};apply(".?AVMove@Player@@");
-   require(closeFloat(pose[1],3.4725f),"young character uses reference height plus exactly8cm");
+   require(closeFloat(pose[1],3.5225f),"young character uses reference height plus exactly 13 cm");
    worlds[1].p={10.2f,2.7f,5.15f};apply(".?AVEdge@Player@@");
    require(closeFloat(pose[0],10)&&closeFloat(pose[2],5),"hanging view centered despite native head XZ offset");
    require(thief::firstPersonView(p,view0),"hanging view available");
@@ -1741,7 +1742,7 @@ int main(int argc,char** argv){
    apply(".?AVEdgeClimbUp@Player@@");p.root[1]+=.5f;worlds[1].p.y+=.5f;apply(".?AVMove@Player@@");
    circlevr::Quat orientation;
    require(!thief::firstPersonWalkOwner(p.handle,p.generation)&&!thief::firstPersonGroundOrientation(p.handle,p.generation,orientation),"final mantle bypasses direct-stop and body-turn owners");
-   require(pose[1]>3.2f&&pose[1]<3.5f,"final mantle follows real root/head instead of adult standing-height jump");
+   require(pose[1]>3.25f&&pose[1]<3.55f,"final mantle follows real root/head instead of adult standing-height jump");
    auto& sample=thief::hands::testHands;sample=hands;sample.tick=GetTickCount64();
    for(auto& h:sample.hands){h.tracked=true;h.grip.orientation.w=1;h.grip.position={0,1.4f,-.3f};}
    circlevr::Pose targets[2];bool tracked[2]{};
@@ -1749,7 +1750,7 @@ int main(int argc,char** argv){
    for(unsigned i=0;i<18;++i){Sleep(40);apply(".?AVMove@Player@@");}
    require(thief::firstPersonWalkOwner(p.handle,p.generation)&&thief::firstPersonGroundOrientation(p.handle,p.generation,orientation),"ordinary direct walking resumes after bounded handoff");
    thief::recenterFirstPerson();worlds[1].p={10.3f,4.2f,5.2f};apply(".?AVJump@Player@@");
-   require(closeFloat(pose[0],10.3f)&&closeFloat(pose[1],4.28f)&&closeFloat(pose[2],5.2f),"normal jump uses full head translation above reference standing height");
+   require(closeFloat(pose[0],10.3f)&&closeFloat(pose[1],4.33f)&&closeFloat(pose[2],5.2f),"normal jump uses full head translation above reference standing height");
    const circlevr::Vec3 beforeFlight{pose[0],pose[1],pose[2]};
    worlds[1].p=worlds[1].p+circlevr::Vec3{.2f,.3f,-.1f};Sleep(2);apply(".?AVJump@Player@@");
    require(circlevr::length(circlevr::Vec3{pose[0],pose[1],pose[2]}-beforeFlight-circlevr::Vec3{.2f,.3f,-.1f})<.00001f,"visible animated jump motion reaches production camera in same update with fixed collision root");
@@ -1771,7 +1772,7 @@ int main(int argc,char** argv){
    p.root[1]=4.027f;worlds[1].p={p.root[0]-.012f,5.395f,p.root[2]-.111f};
    apply(".?AVEdge@Player@@");
    for(unsigned i=0;i<6;++i){Sleep(40);apply(".?AVEdge@Player@@");}
-   require(pose[1]>5.395f&&pose[1]<5.49f,"Edge-internal transfer releases stale eye height and stays above the head");
+   require(pose[1]>5.445f&&pose[1]<5.54f,"Edge-internal transfer releases stale eye height and stays above the head");
    require(std::abs(pose[0]-worlds[1].p.x)<.03f&&std::abs(pose[2]-worlds[1].p.z)<.03f,"transfer follows real head translation instead of remaining inside centered torso");
    thief::testContactValid=false;
    thief::MantleHandoff transition;transition.update(".?AVMove@Player@@",1000);require(!transition.active(),"normal Move has no grace");

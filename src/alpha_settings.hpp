@@ -13,6 +13,8 @@ inline bool alphaEnabled(){static const bool v=[] {char b[8]{};GetEnvironmentVar
 inline bool alphaFlag(const char* key,bool fallback){char b[8]{};if(!GetEnvironmentVariableA(key,b,8))return fallback;return b[0]=='1';}
 inline bool alphaFlatTestEnabled(){static const bool v=alphaEnabled()&&alphaFlag("THIEF_ALPHA_FLAT_TEST",false);return v;}
 inline float alphaNumber(const char* key,float fallback,float low,float high){char b[64]{};if(!GetEnvironmentVariableA(key,b,64))return fallback;char* end{};float v=strtof(b,&end);return end!=b&&!*end&&std::isfinite(v)?std::clamp(v,low,high):fallback;}
+inline constexpr float recenterLiftMetres=.05f;
+inline constexpr float neckClearanceMetres=.08f+recenterLiftMetres;
 struct AlphaSettings {
  BodyVisibility bodyVisibility{BodyVisibility::FullBody};
  bool firstPerson{true},roomscale{true},blockMouse{true},controllers{true},independentAim{true},physicalMelee{},snapTurn{true},directWalking{true},menuPointer{true},armIK{true},stableUpperBody{true};

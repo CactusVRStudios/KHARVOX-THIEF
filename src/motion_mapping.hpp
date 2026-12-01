@@ -79,7 +79,7 @@ public:
  // Require right-grip release before another reload, not a new Y edge when
  // the short melee pulse ends.
  void consumeGripInteraction(){interactConsumed=true;interactUntil=0;}
- MappedMotion update(const hands::Snapshot& sample,InputRoute next,const MotionMappingOptions& o,uint64_t now,bool firearm=false,bool ropeAttached=false,bool groundRope=false,bool confirmedUnarmed=false,bool nativeHands=false,NativeObjectIdentity nextOwner={},bool ledgeAction=false,WORD promptedLeftFace=0,bool cutscene=false,bool carryingHeavy=false,DuelPhase duelPhase=DuelPhase::Inactive){
+ MappedMotion update(const hands::Snapshot& sample,InputRoute next,const MotionMappingOptions& o,uint64_t now,bool firearm=false,bool ropeAttached=false,bool groundRope=false,bool confirmedUnarmed=false,bool nativeHands=false,NativeObjectIdentity nextOwner={},bool ledgeAction=false,WORD promptedLeftFace=0,bool cutscene=false,bool carryingHeavy=false,DuelPhase duelPhase=DuelPhase::Inactive,bool keycard=false){
   MappedMotion result;
   const bool scriptX=next==InputRoute::Gameplay&&promptedLeftFace==XINPUT_GAMEPAD_X;
   const bool faceMelee=meleeButtonRoute(next)&&!nativeHands&&!groundRope;
@@ -248,7 +248,7 @@ public:
      }
      if(!confirmedUnarmed||firearm||groundRope)triggerUnarmed=false;
      if(triggerPress[h]){if(triggerMark)p.wButtons|=XINPUT_GAMEPAD_LEFT_THUMB;
-      else if(!nativeHands){p.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;result.ropeTrigger=true;}}
+      else if(!nativeHands&&!keycard){p.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;result.ropeTrigger=true;}}
      // Preserve the established rope LB alias; native attachment/availability
      // checks still choose whether a rope action exists. Also deliver original
      // LT for authored unarmed interactions (e.g. pickpocket/steal). No melee

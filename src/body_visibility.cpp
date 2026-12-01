@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <functional>
 #include <cstring>
 
@@ -32,14 +33,20 @@ struct Part {
 };
 struct Profile {
  uintptr_t handle{},mesh{},skeleton{},asset{};uint32_t generation{};
+ uint64_t retryAfter{};
  BodyVisibilityRegion region;
  std::unordered_map<uintptr_t,std::shared_ptr<Part>> parts;
+ std::unordered_set<uintptr_t> handDrawables;
  std::vector<uintptr_t> layout;
 };
 std::atomic<std::shared_ptr<const Profile>> profile;
 std::mutex preparationMutex;
 std::shared_ptr<const Profile> prepared;
 uintptr_t imageBase{};bool installed{};
+struct BodyMeshLayout {uintptr_t count,descriptor,owner,table,parts,batchCaller;};
+constexpr BodyMeshLayout u4Body{0,0x3e0,0x3e8,0x188,0x1c0,0x1787314};
+constexpr BodyMeshLayout tllBody{0xa4,0x3d8,0x3e0,0x190,0x188,0x187decc};
+BodyMeshLayout bodyLayout=u4Body;
 // Never reclaim a buffer while an already recorded eye can still reference
 // it. Bounded process-lifetime retirement avoids per-draw fences/waits.
 std::mutex resourcesMutex;
@@ -90,7 +97,13 @@ std::shared_ptr<Part> makePart(uintptr_t instance,uintptr_t mesh,uintptr_t descr
  const auto vertices=field<uint32_t>(p->signature,0x24),indices=field<uint32_t>(p->signature,0x28),streams=field<uint32_t>(p->signature,0x2c);
  const auto streamTable=field<uintptr_t>(p->signature,0x38),indexData=field<uintptr_t>(p->signature,0x48);
  p->originalCount=indices;
- uint32_t nativeCount{};if(!readField(instance+gameRva(0,0xa4),nativeCount)||nativeCount!=indices||!vertices||vertices>65536||indices>1000000||indices%3||!streams||streams>16||!streamTable||!indexData)return p;
+ if(alphaSettings().bodyVisibility==BodyVisibility::HandsOnly){
+  const auto material=field<uintptr_t>(p->signature,0x50);uintptr_t name{};char path[384]{};
+  if(!material||!readField(material,name)||!name||!readMemory(name,path,sizeof(path))||!memchr(path,0,sizeof(path)))return p;
+  if(!handSkinMaterial(path)){p->supported=true;return p;}
+  if(!region.valid())return p;
+ }
+ uint32_t nativeCount{};if(!readField(instance+bodyLayout.count,nativeCount)||nativeCount!=indices||!vertices||vertices>65536||indices>1000000||indices%3||!streams||streams>16||!streamTable||!indexData)return p;
  const auto namePtr=field<uintptr_t>(p->signature,8);char label[384]{};
  if(namePtr&&readMemory(namePtr,label,sizeof(label))&&memchr(label,0,sizeof(label))){
   std::string_view leaf(label);auto pos=leaf.rfind('|');if(pos!=leaf.npos)leaf.remove_prefix(pos+1);
@@ -130,27 +143,33 @@ void drawOwned(safetyhook::Context& c,uintptr_t submesh,uintptr_t originalView,c
  if(c.r8==1&&!c.r9&&suppressReloadPartDraw(submesh,c.rdx)){c.rip+=3;return;}
  const auto state=profile.load(std::memory_order_acquire);if(!state)return;
  const auto found=state->parts.find(submesh);if(found==state->parts.end())return;
- auto& part=*found->second;if(!part.supported||part.indices.size()==part.originalCount)return;
+ auto& part=*found->second;
+ const bool handsOnly=alphaSettings().bodyVisibility==BodyVisibility::HandsOnly;
+ if(!handsOnly&&(!part.supported||part.indices.size()==part.originalCount))return;
  const auto player=resolveNativeIdentity({state->handle,state->generation},[](uintptr_t p,auto& v){return readField(p,v);});
  uintptr_t mesh{},owner{},descriptor{},records{},drawable{},instance{};uint32_t nativeCount{},baseVertex{},startInstance{};
  if(!player||!readField(player+0x198,mesh)||mesh!=state->mesh||
     !readField(mesh+8,records)||records!=part.records||!readField(part.slot,drawable)||drawable!=part.drawable||
     !readField(drawable+0x1d0,instance)||instance!=part.mesh||
-    !readField(submesh+gameRva(0x3e8,0x3e0),owner)||owner!=part.mesh||!readField(submesh+gameRva(0x3e0,0x3d8),descriptor)||descriptor!=part.descriptor||
-    !readField(submesh+gameRva(0,0xa4),nativeCount)||nativeCount!=part.originalCount||c.rdx!=part.originalCount||c.r8!=1||c.r9||
-    !readField(c.rsp+0x20,baseVertex)||baseVertex||!readField(c.rsp+0x28,startInstance)||startInstance)return;
+    !readField(submesh+bodyLayout.owner,owner)||owner!=part.mesh||c.r8!=1)return;
+ // After proving live single-player ownership, an unverified draw must not
+ // expose the original outfit while a material, LOD or GPU buffer is loading.
+ auto unverified=[&]{if(handsOnly)c.rip+=3;};
+ if(!readField(submesh+bodyLayout.descriptor,descriptor)||descriptor!=part.descriptor||
+    !part.supported||!readField(submesh+bodyLayout.count,nativeCount)||nativeCount!=part.originalCount||c.rdx!=part.originalCount||c.r9||
+    !readField(c.rsp+0x20,baseVertex)||baseVertex||!readField(c.rsp+0x28,startInstance)||startInstance){unverified();return;}
+ if(part.indices.empty()){c.rip+=3;return;}
  // The normal SubMeshInstance renderer has just bound the original index
  // view. Only this owned instance's final draw is replaced, never shared
  // resource descriptors, skeleton uploads or another actor's geometry.
  D3D12_INDEX_BUFFER_VIEW original{};
- if(!readMemory(originalView,&original,sizeof(original))||!original.BufferLocation||original.Format!=DXGI_FORMAT_R16_UINT||original.SizeInBytes<part.originalCount*2)return;
+ if(!readMemory(originalView,&original,sizeof(original))||!original.BufferLocation||original.Format!=DXGI_FORMAT_R16_UINT||original.SizeInBytes<part.originalCount*2){unverified();return;}
+ if(part.indices.size()==part.originalCount)return;
  auto* list=reinterpret_cast<ID3D12GraphicsCommandList*>(c.rcx);
- if(!part.indices.empty()){
-  if(!upload(part,list))return;
-  list->IASetIndexBuffer(&part.view);
-  list->DrawIndexedInstanced(UINT(part.indices.size()),1,0,0,0);
-  list->IASetIndexBuffer(&original);
- }
+ if(!upload(part,list)){unverified();return;}
+ list->IASetIndexBuffer(&part.view);
+ list->DrawIndexedInstanced(UINT(part.indices.size()),1,0,0,0);
+ list->IASetIndexBuffer(&original);
  // Context::rip points into SafetyHook's relocated instructions. Skip only
  // the three-byte FF 50 68 call there; the following instructions must run.
  // Returning to native site+3 lands inside the hook's overwritten bytes and
@@ -174,12 +193,16 @@ void drawBatched(safetyhook::Context& c){
  // These are slots in this thread's proven native call frame, not streamed
  // game assets. Avoid ReadProcessMemory on every unrelated batched draw.
  memcpy(&caller,reinterpret_cast<void*>(c.rsp+0x68),sizeof(caller));
- if(caller!=imageBase+gameRva(0x1787314,0x187decc))return;
+ if(caller!=imageBase+bodyLayout.batchCaller)return;
  memcpy(&submesh,reinterpret_cast<void*>(c.rsp+0x88),sizeof(submesh));
  drawOwned(c,submesh,c.rsp+0xa0,"batched");
 }
 }
 void clearBodyVisibility(){profile.store({},std::memory_order_release);}
+bool hasPreparedHands(uintptr_t mesh,uintptr_t drawable){
+ const auto state=profile.load(std::memory_order_acquire);
+ return state&&state->mesh==mesh&&state->handDrawables.contains(drawable);
+}
 void prepareBodyVisibility(uintptr_t player,uintptr_t handle,uint32_t generation,uintptr_t mesh){
  if(!installed)return;
  std::lock_guard preparationLock(preparationMutex);
@@ -190,37 +213,50 @@ void prepareBodyVisibility(uintptr_t player,uintptr_t handle,uint32_t generation
   if(!old||old->handle!=handle||old->generation!=generation||old->mesh!=mesh)clearBodyVisibility();
  };
  uintptr_t anim{},skeleton{},asset{},records{};uint32_t groups{};
- if(!readField(player+0x1a8,anim)||!readField(anim+0x18,skeleton)||!readField(anim+0xf8,asset)||
-    !readField(mesh+8,records)||!readField(mesh+0x14,groups)||!records||!groups||groups>128){preserveOrClear();return;}
+ const bool handsOnly=alphaSettings().bodyVisibility==BodyVisibility::HandsOnly;
+ if(!readField(mesh+8,records)||!readField(mesh+0x14,groups)||!records||!groups||groups>128){preserveOrClear();return;}
+ if((!readField(player+0x1a8,anim)||!anim||!readField(anim+0x18,skeleton)||!readField(anim+0xf8,asset))&&!handsOnly){preserveOrClear();return;}
  auto previous=prepared;
  const bool sameRig=previous&&previous->handle==handle&&previous->generation==generation&&previous->skeleton==skeleton&&previous->asset==asset;
  std::vector<uintptr_t> layout;std::vector<std::array<uintptr_t,5>> parts;
+ std::vector<uintptr_t> incomplete;
  for(unsigned i=0;i<groups;++i){unsigned char lods{};const auto group=records+i*0x250;
   if(!readField(group+0x242,lods)||!lods||lods>12)continue;
   for(unsigned j=0;j<lods;++j){uintptr_t fg{},instance{},table{};uint32_t count{};
-   if(!readField(group+j*32,fg)||!fg||!readField(fg+0x1d0,instance)||!instance||!readField(instance+gameRva(0x188,0x190),table)||!table||!readField(instance+gameRva(0x1c0,0x188),count))continue;
+   if(!readField(group+j*32,fg)||!fg||!readField(fg+0x1d0,instance)||!instance||!readField(instance+bodyLayout.table,table)||!table||!readField(instance+bodyLayout.parts,count))continue;
    count&=0x7fffffff;if(!count||count>256)continue;
+   const auto first=parts.size();
+   if(handsOnly)layout.insert(layout.end(),{fg,table,count});
    for(unsigned n=0;n<count;++n){const auto submesh=table+n*0x400;uintptr_t descriptor{},owner{};
-    if(!readField(submesh+gameRva(0x3e0,0x3d8),descriptor)||!descriptor||!readField(submesh+gameRva(0x3e8,0x3e0),owner)||owner!=instance)continue;
-    std::array<unsigned char,0xb0> signature{};if(!readField(descriptor,signature))continue;
+    if(!readField(submesh+bodyLayout.owner,owner)||owner!=instance)continue;
+    std::array<unsigned char,0xb0> signature{};
+    if((!readField(submesh+bodyLayout.descriptor,descriptor)||!descriptor||!readField(descriptor,signature))&&!handsOnly)continue;
     layout.insert(layout.end(),{submesh,instance,descriptor,records,group+j*32,fg});
-    for(unsigned offset:{8u,0x24u,0x38u,0x48u})layout.push_back(field<uintptr_t>(signature,offset));
+    for(unsigned offset:{8u,0x24u,0x38u,0x48u,0x50u})layout.push_back(field<uintptr_t>(signature,offset));
     parts.push_back({submesh,instance,descriptor,group+j*32,fg});
    }
+   if(handsOnly&&parts.size()-first!=count)incomplete.push_back(fg);
   }
  }
- if(sameRig&&previous->mesh==mesh&&previous->layout==layout){profile.store(previous,std::memory_order_release);return;}
+ const auto now=GetTickCount64();
+ if(sameRig&&previous->mesh==mesh&&previous->layout==layout&&(!previous->retryAfter||now<previous->retryAfter)){profile.store(previous,std::memory_order_release);return;}
  auto next=std::make_shared<Profile>();next->handle=handle;next->generation=generation;next->mesh=mesh;next->skeleton=skeleton;next->asset=asset;next->layout=std::move(layout);
- if(sameRig)next->region=previous->region;
- else if(alphaSettings().bodyVisibility!=BodyVisibility::FullBody&&!regionFor(skeleton,asset,next->region)){clearBodyVisibility();static std::atomic<unsigned> failures{};if(failures++<8)logf("ALPHA body visibility unsupported rig: original body retained");return;}
+ if(sameRig&&previous->region.valid())next->region=previous->region;
+ else if(alphaSettings().bodyVisibility!=BodyVisibility::FullBody&&(!skeleton||!asset||!regionFor(skeleton,asset,next->region))){
+  if(!handsOnly){clearBodyVisibility();return;}
+  next->retryAfter=now+500;
+ }
  unsigned supported{},kept{},total{};
  for(const auto& entry:parts){std::shared_ptr<Part> part;
   if(sameRig){const auto it=previous->parts.find(entry[0]);std::array<unsigned char,0xb0> signature{};
-   if(it!=previous->parts.end()&&it->second->mesh==entry[1]&&it->second->descriptor==entry[2]&&it->second->slot==entry[3]&&it->second->drawable==entry[4]&&it->second->records==records&&readField(entry[2],signature)&&signature==it->second->signature)part=it->second;
+   if(it!=previous->parts.end()&&(!handsOnly||it->second->supported)&&it->second->mesh==entry[1]&&it->second->descriptor==entry[2]&&it->second->slot==entry[3]&&it->second->drawable==entry[4]&&it->second->records==records&&readField(entry[2],signature)&&signature==it->second->signature)part=it->second;
   }
   if(!part){part=makePart(entry[0],entry[1],entry[2],next->region);part->records=records;part->slot=entry[3];part->drawable=entry[4];}
+  if(handsOnly&&!part->supported)next->retryAfter=now+500;
+  if(handsOnly&&part->supported&&!part->indices.empty())next->handDrawables.insert(entry[4]);
   supported+=part->supported;kept+=unsigned(part->indices.size());total+=part->originalCount;next->parts.emplace(entry[0],part);
  }
+ for(auto drawable:incomplete)next->handDrawables.erase(drawable);
  // Revalidate current owner after the bounded asset reads.
  uintptr_t current{},currentMesh{};uint32_t gen{};
  if(!readField(handle+8,current)||!current||!readField(current+0xbc,gen)||gen!=generation||!readField(current+0x198,currentMesh)||currentMesh!=mesh){clearBodyVisibility();return;}
@@ -230,6 +266,7 @@ void prepareBodyVisibility(uintptr_t player,uintptr_t handle,uint32_t generation
 void installBodyVisibility(){
  // The same qualified draw sites also remove rigid duplicate magazines.
  imageBase=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+ bodyLayout=lostLegacy()?tllBody:u4Body;
  const std::array<unsigned char,10> expected{0x45,0x33,0xc9,0x8b,0xd7,0xff,0x50,0x68,0x48,0x8b};
  std::array<unsigned char,10> actual{};
  if(!readField(imageBase+gameRva(0x1787e57,0x187ea3b),actual)||actual!=expected){logf("ALPHA body visibility rejected: native indexed draw signature");return;}

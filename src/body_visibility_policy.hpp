@@ -12,6 +12,19 @@ enum class BodyVisibility { FullBody, ArmsOnly, HandsOnly };
 inline BodyVisibility bodyVisibilityMode(std::string_view text){
  return text=="arms_only"?BodyVisibility::ArmsOnly:text=="hands_only"?BodyVisibility::HandsOnly:BodyVisibility::FullBody;
 }
+// Material IDs from the two games' character assets. A mesh can contain
+// several materials (including fabric on a mesh named "body_skin").
+inline bool handSkinMaterial(std::string_view path){
+ const auto colon=path.find(':');
+ if(colon==path.npos)return false;
+ auto id=path.substr(0,colon);
+ id.remove_prefix(id.rfind('/')+1);
+ for(auto skin:{"newarm-ingame","drake-prison-arms","drake-wound-arms","young-drake-arms",
+                "daughter-arms","chloe-arms","arms","auction-arms","nadine-wound-arms",
+                "sam-arm-clean","sam-prison-arm-young-clean","sam-dlc-arm"})
+  if(id==skin)return true;
+ return false;
+}
 // In asset bind space, not current animated/world coordinates. Derive every
 // boundary from this rig, so child proportions and different outfits scale
 // with their own skeleton. No live bones, collision or IK targets are changed.
@@ -28,8 +41,13 @@ struct BodyVisibilityRegion {
   const float torso=circlevr::length((arms[0].shoulder+arms[1].shoulder)*.5f-pelvis);
   return std::isfinite(torso)&&torso>.1f&&torso<1.2f&&circlevr::length(arms[0].shoulder-arms[1].shoulder)>.08f;
  }
+ bool handContains(const Arm& arm,V point)const{
+  const auto forearm=arm.wrist-arm.elbow;
+  return circlevr::dot(point-arm.wrist,forearm)>=0&&circlevr::length(point-arm.palm)<circlevr::length(forearm)*1.15f;
+ }
  bool contains(V p,BodyVisibility mode)const{
   if(mode==BodyVisibility::FullBody)return true;
+  if(mode==BodyVisibility::HandsOnly)return handContains(arms[0],p)||handContains(arms[1],p);
   // Reduced modes retain only the anatomical arm/hand regions below.
   // There is no lower-body exception: Arms Only also hides hips and legs.
   for(unsigned h=0;h<2;++h){const auto& a=arms[h];
@@ -38,7 +56,6 @@ struct BodyVisibilityRegion {
    // Wrist plane plus a rig-scaled bound excludes unrelated body surfaces.
    // A small cuff overlap keeps the entire wrist skin and rings visible.
    if(circlevr::dot(p-a.wrist,handAxis)>=-.025f*lower&&circlevr::length(p-a.palm)<lower*1.15f)return true;
-   if(mode==BodyVisibility::HandsOnly)continue;
    const auto outward=a.shoulder-arms[1-h].shoulder;
    if(circlevr::dot(p-a.shoulder,outward)<0)continue;
    auto distance=[](V p,V a,V b){auto d=b-a;const float t=std::clamp(circlevr::dot(p-a,d)/circlevr::dot(d,d),0.f,1.f);return circlevr::length(p-(a+d*t));};
@@ -47,6 +64,10 @@ struct BodyVisibilityRegion {
   return false;
  }
  bool triangle(V a,V b,V c,BodyVisibility mode)const{
+  if(mode==BodyVisibility::HandsOnly){
+   for(const auto& arm:arms)if(handContains(arm,a)&&handContains(arm,b)&&handContains(arm,c))return true;
+   return false;
+  }
   // Centroid cut avoids retaining long triangles across the body boundary.
   // Deliberately preserves native vertex order, skin weights and materials.
   return contains((a+b+c)*(1.f/3.f),mode);

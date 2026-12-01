@@ -10,8 +10,9 @@ void logf(const char*,...){}
 namespace thief {bool suppressReloadPartDraw(uintptr_t,uint64_t){return false;}}
 template<size_t N,class T>void put(std::array<unsigned char,N>& b,size_t offset,T v){assert(offset+sizeof(v)<=N);memcpy(b.data()+offset,&v,sizeof(v));}
 static void ok(HRESULT hr){assert(SUCCEEDED(hr));}
-int main(){
+int main(int argc,char** argv){
  using namespace thief;
+ bodyLayout=argc>1&&std::string_view(argv[1])=="tll"?tllBody:u4Body;
  SetEnvironmentVariableA("THIEF_BODY_VISIBILITY","hands_only");
  ComPtr<IDXGIFactory4> factory;ok(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
  ComPtr<IDXGIAdapter> warp;ok(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));
@@ -48,7 +49,7 @@ int main(){
  auto rb=buffer(4*8192,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  std::array<unsigned char,0x200> actor{},drawable{};std::array<unsigned char,32> handle{},mesh{};std::array<unsigned char,8> slot{};std::array<unsigned char,0x400> submesh{};std::array<unsigned char,0xb0> args{};std::array<unsigned char,0x50> frame{};
  constexpr uintptr_t owner=0x12345000,records=0x23456000,descriptor=0x34567000;
- put(handle,8,reinterpret_cast<uintptr_t>(actor.data()));put(actor,0xbc,17u);put(actor,0x198,reinterpret_cast<uintptr_t>(mesh.data()));put(mesh,8,records);put(slot,0,reinterpret_cast<uintptr_t>(drawable.data()));put(drawable,0x1d0,owner);put(submesh,0,6u);put(submesh,0x3e8,owner);put(submesh,0x3e0,descriptor);
+ put(handle,8,reinterpret_cast<uintptr_t>(actor.data()));put(actor,0xbc,17u);put(actor,0x198,reinterpret_cast<uintptr_t>(mesh.data()));put(mesh,8,records);put(slot,0,reinterpret_cast<uintptr_t>(drawable.data()));put(drawable,0x1d0,owner);put(submesh,0,6u);put(submesh,bodyLayout.count,6u);put(submesh,bodyLayout.owner,owner);put(submesh,bodyLayout.descriptor,descriptor);
  auto state=std::make_shared<Profile>();state->handle=reinterpret_cast<uintptr_t>(handle.data());state->generation=17;state->mesh=reinterpret_cast<uintptr_t>(mesh.data());
  auto part=std::make_shared<Part>();part->supported=true;part->originalCount=6;part->indices={3,4,5};part->mesh=owner;part->descriptor=descriptor;part->records=records;part->slot=reinterpret_cast<uintptr_t>(slot.data());part->drawable=reinterpret_cast<uintptr_t>(drawable.data());state->parts.emplace(reinterpret_cast<uintptr_t>(submesh.data()),part);profile.store(state);imageBase=0x100000;
  D3D12_VIEWPORT viewport{0,0,64,32,0,1};D3D12_RECT scissor{0,0,64,32};list->SetPipelineState(pso.Get());list->SetGraphicsRootSignature(root.Get());list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->OMSetRenderTargets(1,&rtv,FALSE,nullptr);
@@ -59,7 +60,7 @@ int main(){
  };
  for(unsigned batch=0;batch<2;++batch){
   const float black[]{0,0,0,1};list->ClearRenderTargetView(rtv,black,0,nullptr);list->IASetIndexBuffer(&view);
-  BodyDrawHookFixture fixture(batch!=0,imageBase+0x1787314,batch?drawBatched:draw);
+  BodyDrawHookFixture fixture(batch!=0,imageBase+bodyLayout.batchCaller,batch?drawBatched:draw);
   assert(fixture.run(reinterpret_cast<uintptr_t>(submesh.data()),list.Get(),&view)==0x12345678);snapshot(batch*2);
   list->DrawIndexedInstanced(3,1,0,0,0);snapshot(batch*2+1);
  }

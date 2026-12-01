@@ -36,12 +36,26 @@ bool unarmedControllerHands(const NativePlayerSample& sample){
  }
  return true;
 }
+bool u4KeycardInteraction(const NativePlayerSample& p){
+ return keycardInteractionArea(p.rootValid,p.root,[&]{
+  uintptr_t mesh{},records{};uint32_t count{};
+  if(!p.player||!readField(p.player+0x198,mesh)||!mesh||!readField(mesh+8,records)||!records||
+     !readField(mesh+0x14,count)||count>128)return false;
+  for(unsigned i=0;i<count;++i){uint32_t id{};
+   if(readField(records+i*0x250+0x18,id)&&id==0x988a1d84)return true; // hero-auction
+  }
+  return false;
+ });
+}
 NativeHandMode nativeHandMode(const NativePlayerSample& p){
  const std::string_view state(p.state);
  if(state!=".?AVGunMove@Player@@"&&state!=".?AVScript@Player@@")return NativeHandMode::None;
  // Empty-handed native focus/reach (the observed stealing preparation).
  // Armed GunMove remains controller-driven, with firearm auto-aim disabled.
- if(state==".?AVGunMove@Player@@")return unarmedControllerHands(p)?NativeHandMode::Reach:NativeHandMode::None;
+ if(state==".?AVGunMove@Player@@"){
+  if(!lostLegacy()&&!portraitZoomAllowed(true,p.rootValid,p.root)&&!u4KeycardInteraction(p))return NativeHandMode::None;
+  return unarmedControllerHands(p)?NativeHandMode::Reach:NativeHandMode::None;
+ }
  const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
  auto handle=[](uintptr_t address){NativeObjectIdentity id{};
   return readField(address,id.handle)&&readField(address+8,id.generation)?

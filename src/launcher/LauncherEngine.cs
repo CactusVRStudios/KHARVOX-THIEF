@@ -50,10 +50,11 @@ sealed class CrashDumpSession {
 }
 static class LaunchSettings {
  public static void MigrateBodyVisibility(Dictionary<string,object> settings,Dictionary<string,object> defaults){
-  if(defaults.ContainsKey("body_visibility_layout_version")&&!settings.ContainsKey("body_visibility_layout_version")){
+  object mode;
+  if(!settings.TryGetValue("body_visibility",out mode)||object.Equals(mode,"full_body"))
    settings["body_visibility"]=defaults["body_visibility"];
+  if(defaults.ContainsKey("body_visibility_layout_version"))
    settings["body_visibility_layout_version"]=defaults["body_visibility_layout_version"];
-  }
  }
  public static readonly string[] CheatKeys={"cheat_god_mode","cheat_infinite_ammo","cheat_no_reload","cheat_stealth_mode"};
  public static void Fixed(Dictionary<string,object> s){foreach(string k in new[]{"skip_logos","desktop_mirror","first_person","direct_walking","controller_tracking","controller_aim","arm_ik","physical_melee"})s[k]=true;s["direct_walk_speed"]=4;}
@@ -75,7 +76,7 @@ static class LaunchSettings {
   foreach(string range in new[]{"snap_angle:15:90","smooth_speed:15:240","eye_height:0.8:2.2","eye_forward:0:0.35","avatar_eye_height:0.4:4.4","avatar_eye_forward:0:0.7","world_scale:0.25:2","render_scale:0.5:1.5","screen_distance:1:6","screen_width:1:6","stick_deadzone:0.05:0.4","grip_threshold:0.3:0.95","index_grip_force:0.05:0.8","near_clip_metres:0.02:0.15","hand_pitch_degrees:-45:60","direct_walk_speed:0.5:6"}){
    var r=range.Split(':');double n=Number(s[r[0]]);if(n<double.Parse(r[1],CultureInfo.InvariantCulture)||n>double.Parse(r[2],CultureInfo.InvariantCulture))throw new InvalidDataException("Value outside supported range: "+r[0]);
   }
-  Choice(s,"game_mode","full_vr","cinema_game");Choice(s,"body_visibility","full_body","arms_only","hands_only");Choice(s,"crouch_mode","hold","toggle");Choice(s,"turn_mode","snap","smooth");Choice(s,"movement_direction","head","offhand");
+  Choice(s,"game_mode","full_vr","cinema_game");Choice(s,"body_visibility","arms_only","hands_only");Choice(s,"crouch_mode","hold","toggle");Choice(s,"turn_mode","snap","smooth");Choice(s,"movement_direction","head","offhand");
   foreach(string k in new[]{"left_grip_button","right_grip_button"})if(!new double[]{0,64,128,256,512,4096,8192,16384,32768}.Contains(Number(s[k])))throw new InvalidDataException("Invalid grip binding: "+k);
   foreach(string k in new[]{"game_directory","runtime_json"})if(!(s[k] is string))throw new InvalidDataException("Invalid path setting: "+k);
   return s;
