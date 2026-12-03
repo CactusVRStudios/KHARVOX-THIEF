@@ -70,7 +70,7 @@ class MotionMapper {
  NativeObjectIdentity inputOwner;bool previousNativeHands{},previousCutscene{},previousDuel{};
  uint64_t session{},epoch{};InputRoute route{};bool initialized{},rightAwaitNeutral{},weaponUpArmed{},weaponUpHeld{},jumpArmed{},interactArmed{},cancelArmed{},qteMeleeArmed{},qteTriggerArmed{},qteTriggerDown{},qteRightArmed{},qteRightDown{};
  std::array<bool,2> armed{},axesArmed{},grip{},padPress{},triggerPress{};
- uint64_t interactSince{},interactUntil{};bool rightWasDown{},interactConsumed{},fireNeedsRelease{},triggerMark{},triggerUnarmed{};
+ uint64_t interactSince{},interactUntil{};bool rightWasDown{},interactConsumed{},fireNeedsRelease{},triggerMark{},triggerUnarmed{},triggerReservedForInteraction{};
  bool firearmTriggerArmed{};
  WORD heldLeftFace{};
 public:
@@ -79,7 +79,7 @@ public:
  // Require right-grip release before another reload, not a new Y edge when
  // the short melee pulse ends.
  void consumeGripInteraction(){interactConsumed=true;interactUntil=0;}
- MappedMotion update(const hands::Snapshot& sample,InputRoute next,const MotionMappingOptions& o,uint64_t now,bool firearm=false,bool ropeAttached=false,bool groundRope=false,bool confirmedUnarmed=false,bool nativeHands=false,NativeObjectIdentity nextOwner={},bool ledgeAction=false,WORD promptedLeftFace=0,bool cutscene=false,bool carryingHeavy=false,DuelPhase duelPhase=DuelPhase::Inactive,bool keycard=false){
+ MappedMotion update(const hands::Snapshot& sample,InputRoute next,const MotionMappingOptions& o,uint64_t now,bool firearm=false,bool ropeAttached=false,bool groundRope=false,bool confirmedUnarmed=false,bool nativeHands=false,NativeObjectIdentity nextOwner={},bool ledgeAction=false,WORD promptedLeftFace=0,bool cutscene=false,bool carryingHeavy=false,DuelPhase duelPhase=DuelPhase::Inactive,bool exclusiveInteraction=false){
   MappedMotion result;
   const bool scriptX=next==InputRoute::Gameplay&&promptedLeftFace==XINPUT_GAMEPAD_X;
   const bool faceMelee=meleeButtonRoute(next)&&!nativeHands&&!groundRope;
@@ -243,12 +243,14 @@ public:
      // Latch intent until release: changing Y while LT is held must never
      // turn marking into an accidental rope throw (or vice versa).
      if(triggerPress[h]&&!previousTrigger){
+      // Leaving a painting or the ballroom mid-hold must not deploy the rope.
+      triggerReservedForInteraction=exclusiveInteraction;
       triggerMark=route==InputRoute::Combat&&hand.upper&&!swordDuel;
       triggerUnarmed=confirmedUnarmed&&!firearm&&!groundRope&&!triggerMark;
      }
      if(!confirmedUnarmed||firearm||groundRope)triggerUnarmed=false;
      if(triggerPress[h]){if(triggerMark)p.wButtons|=XINPUT_GAMEPAD_LEFT_THUMB;
-      else if(!nativeHands&&!keycard){p.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;result.ropeTrigger=true;}}
+      else if(!nativeHands&&!triggerReservedForInteraction){p.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;result.ropeTrigger=true;}}
      // Preserve the established rope LB alias; native attachment/availability
      // checks still choose whether a rope action exists. Also deliver original
      // LT for authored unarmed interactions (e.g. pickpocket/steal). No melee

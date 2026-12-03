@@ -36,6 +36,11 @@ bool unarmedControllerHands(const NativePlayerSample& sample){
  }
  return true;
 }
+bool u4PortraitInteraction(const NativePlayerSample& p){
+ const auto room=portraitRoomAt(gameBinary()==GameBinary::ThiefsEnd,p.rootValid,p.root);
+ const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+ return portraitTaskActive(room,base+0x6985830,[](uintptr_t at,auto& value){return readField(at,value);});
+}
 bool u4KeycardInteraction(const NativePlayerSample& p){
  return keycardInteractionArea(p.rootValid,p.root,[&]{
   uintptr_t mesh{},records{};uint32_t count{};
@@ -53,7 +58,7 @@ NativeHandMode nativeHandMode(const NativePlayerSample& p){
  // Empty-handed native focus/reach (the observed stealing preparation).
  // Armed GunMove remains controller-driven, with firearm auto-aim disabled.
  if(state==".?AVGunMove@Player@@"){
-  if(!lostLegacy()&&!portraitZoomAllowed(true,p.rootValid,p.root)&&!u4KeycardInteraction(p))return NativeHandMode::None;
+  if(!lostLegacy()&&!u4PortraitInteraction(p)&&!u4KeycardInteraction(p))return NativeHandMode::None;
   return unarmedControllerHands(p)?NativeHandMode::Reach:NativeHandMode::None;
  }
  const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));

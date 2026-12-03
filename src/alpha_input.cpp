@@ -727,7 +727,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   if(vr&&(cocking.suppressFire||manualCockingNeedsChamber(actor)))out.bRightTrigger=0;
   const bool inspecting=vr&&nativeHands&&firstPersonActive()&&out.bLeftTrigger>0&&!scene.nativeMovieOverlay&&
    !strcmp(scene.name,"CameraControlZoom")&&!strcmp(actor.state,".?AVGunMove@Player@@")&&
-   portraitZoomAllowed(gameBinary()==GameBinary::ThiefsEnd,actor.rootValid,actor.root);
+   u4PortraitInteraction(actor);
   const bool trackedMovement=vr&&sample.focused&&sample.headTracked&&mapped.valid;
   if(vr&&nativeHands&&firstPersonActive()){
    if(handMode==NativeHandMode::Reach)out.sThumbLX=out.sThumbLY=out.sThumbRX=out.sThumbRY=0;
@@ -807,8 +807,10 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  // Read the owned, generation-checked empty-hand state. A failed firearm
  // lookup alone must not turn a weapon swap/loading frame into native ADS.
  const bool nativeHands=gameplay&&!groundRope&&nativeHandAction(player);
- const bool nativeUnarmed=gameplay&&!firearm&&!groundRope&&!attachedRope(player.state)&&
-  (nativeHands||unarmedFingerGesture(player))&&unarmedControllerHands(player);
+ const bool freeTrigger=gameplay&&!firearm&&!groundRope&&!attachedRope(player.state);
+ const bool portrait=freeTrigger&&u4PortraitInteraction(player);
+ const bool keycard=freeTrigger&&u4KeycardInteraction(player);
+ const bool unarmedLT=freeTrigger&&(portrait||keycard||nativeHands)&&unarmedControllerHands(player);
  const bool ledgeAction=route==InputRoute::Gameplay&&std::string_view(player.state)==".?AVEdge@Player@@";
  PickContext pick{};
  const WORD pickButton=mapPickGrip(player,route,scene,groundRope,sample,options,owner,now,pick);
@@ -819,9 +821,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  const WORD promptedFace=publishControllerPromptContext(route,physical,now,attachedRope(player.state)||groundRope,ledgeAction,meleeHint,owner,route==InputRoute::Gameplay&&std::string_view(player.state)==".?AVScript@Player@@",swordDuel,swapHands);
  const bool cutscene=(route==InputRoute::Cinema||route==InputRoute::CinematicActions)&&scene.kind==NativeScene::Cutscene&&!scene.mainMenu&&!scene.loading&&!scene.document;
  const bool carryingHeavy=combat&&heavyWeaponState(player.state);
- const bool keycard=gameplay&&!firearm&&!groundRope&&!attachedRope(player.state)&&u4KeycardInteraction(player);
- const bool unarmedLT=keycard?unarmedControllerHands(player):nativeUnarmed&&(nativeHands||portraitZoomAllowed(true,player.rootValid,player.root));
- auto mapped=mapper.update(sample,route,options,now,firearm,attachedRope(player.state),groundRope,unarmedLT,nativeHands,owner,ledgeAction,promptedFace,cutscene,carryingHeavy,duelPhase,keycard&&unarmedLT);auto xr=mapped.pad;const bool valid=mapped.valid;
+ auto mapped=mapper.update(sample,route,options,now,firearm,attachedRope(player.state),groundRope,unarmedLT,nativeHands,owner,ledgeAction,promptedFace,cutscene,carryingHeavy,duelPhase,(keycard||portrait)&&unarmedLT);auto xr=mapped.pad;const bool valid=mapped.valid;
  static bool wheelActionArmed{},wheelActionHeld{};
  const int vertical=std::abs(int(xr.sThumbLY));
  if(!wheel||!valid||!mapped.axesReady[0]){
@@ -956,7 +956,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  // The authored reach owns translation; deliberate LT and cancel stay intact.
  const bool inspecting=gameplay&&nativeHands&&firstPersonActive()&&out.bLeftTrigger>0&&player.rootValid&&!scene.document&&!scene.nativeMovieOverlay&&
   !strcmp(scene.name,"CameraControlZoom")&&std::string_view(player.state)==".?AVGunMove@Player@@"&&
-  portraitZoomAllowed(gameBinary()==GameBinary::ThiefsEnd,player.rootValid,player.root);
+  portrait;
  const bool journal=scene.document&&scene.journal&&documentInputRoute(route);
  const SHORT journalX=journal&&!scene.documentTransition&&!scene.documentText?out.sThumbRX:0;
  const SHORT journalY=journal&&!scene.documentTransition&&!scene.documentText?out.sThumbRY:0;
@@ -987,8 +987,8 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  static bool previousUnarmedTrigger{},previousNativeHands{};static unsigned unarmedTriggerReports{};
  const bool unarmedTrigger=mapped.unarmedTrigger&&xr.bLeftTrigger>0;
  if((unarmedTrigger!=previousUnarmedTrigger||nativeHands!=previousNativeHands)&&unarmedTriggerReports<48){++unarmedTriggerReports;
-  logf("ALPHA unarmed physical LT held=%d nativeLT=%u state=%s emptyVerified=%d nativeHands=%d; native interaction, no synthetic melee",
-   unarmedTrigger,unsigned(out.bLeftTrigger),player.state,nativeUnarmed,nativeHands);
+  logf("ALPHA unarmed physical LT held=%d nativeLT=%u state=%s nativeHands=%d portrait=%d keycard=%d",
+   unarmedTrigger,unsigned(out.bLeftTrigger),player.state,nativeHands,portrait,keycard);
  }
  previousUnarmedTrigger=unarmedTrigger;previousNativeHands=nativeHands;
  static bool lastJumpButton{};static unsigned jumpReports{};

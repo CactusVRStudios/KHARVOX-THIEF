@@ -1215,20 +1215,93 @@ int main(int argc,char** argv){try{
   for(const char* state:{".?AVEdge@Player@@",".?AVFreeRope@Player@@",".?AVSwim@Player@@",".?AVMelee@Player@@",".?AVScript@Player@@",".?AVBoatDriving@Player@@",".?AVJump@Player@@"})require(!shoulderGrabContext(state),"contact/vehicle/paired action cannot acquire holster");
   puts("Shoulder grabs: Quest/Index edges, reach/yaw, no held/focus/tracking replay, fire/melee priority, unassigned left side passed (offline).");return 0;
  }
+ if(argc==2&&!strcmp(argv[1],"--portrait-inspection")){
+  constexpr uintptr_t list=0x1000,link=0x2000,task=0x3000,chapter=0x4000;
+  std::unordered_map<uintptr_t,uintptr_t> mem{
+   {list,link},{link,list},{link+0x10,task},{task+0xf8,chapter},{chapter+8,0xef43106d}};
+  auto read=[&](uintptr_t address,auto& out){
+   auto field=mem.find(address);
+   if(field==mem.end())return false;
+   out=static_cast<std::remove_reference_t<decltype(out)>>(field->second);
+   return true;
+  };
+  // Player standing points from the ten pos-cit-tow-bas-*-painting markers,
+  // independent of the inspection polygons used by the production policy.
+  struct Canvas {float root[3];uint32_t taskId;};
+  constexpr Canvas canvases[]{
+   {{600.304f,166.607f,-713.641f},0x0e8d15ba},{{600.595f,166.607f,-716.147f},0xf196f95f},
+   {{602.757f,166.607f,-717.995f},0x5fe3eb1a},{{632.318f,166.607f,-718.042f},0xa7d49a72},
+   {{634.919f,166.607f,-713.755f},0xa7d49a72},{{634.483f,166.607f,-716.283f},0xa7d49a72},
+   {{616.260f,166.607f,-723.835f},0x2dbdf473},{{614.262f,166.601f,-722.662f},0x2dbdf473},
+   {{618.767f,166.607f,-723.942f},0x2dbdf473},{{620.972f,166.607f,-722.646f},0x2dbdf473}};
+  const float hub[]{617.5f,166.607f,-705.1f};
+  const float roomApproach[][3]{{603.337f,166.721f,-715.774f},{631.183f,166.721f,-713.232f},{616.670f,166.721f,-721.250f}};
+  constexpr uint32_t roomTasks[]{0x0e8d15ba,0xa7d49a72,0x2dbdf473};
+  auto active=[&](const float (&root)[3]){return portraitTaskActive(portraitRoomAt(true,true,root),list,read);};
+  for(unsigned i=0;i<3;++i){
+   mem[task+8]=roomTasks[i];
+   require(active(roomApproach[i]),"Investigate is available when standing back from the paintings");
+  }
+  for(auto profile:{hands::Profile::Touch,hands::Profile::Index}){
+   MotionMapper mapper;MotionMappingOptions options;auto sample=neutral(profile);
+   auto step=[&](const float (&root)[3],float trigger,bool nativeHands=false){
+    const bool portrait=active(root);
+    sample.hands[0].trigger=trigger;sample.tick+=16;
+    return mapper.update(sample,InputRoute::Combat,options,sample.tick,false,false,false,portrait,nativeHands,
+                         testActor.actor,false,0,false,false,DuelPhase::Inactive,portrait);
+   };
+   for(const auto& canvas:canvases){
+    mem[task+8]=canvas.taskId;
+    require(active(canvas.root)&&!active(hub),"current canvas accepts Investigate, hub does not");
+    step(canvas.root,0);
+    auto pressed=step(canvas.root,.8f);
+    require(pressed.unarmedTrigger&&pressed.pad.bLeftTrigger==204&&!pressed.ropeTrigger,"analog Investigate before native zoom");
+    sample.hands[0].lower=true;
+    auto confirm=step(canvas.root,.8f,true);
+    require(confirm.unarmedTrigger&&(confirm.pad.wButtons&XINPUT_GAMEPAD_Y),"confirm the marking during native zoom");
+    sample.hands[0].lower=false;
+    auto exited=step(hub,.8f);
+    require(!exited.pad.bLeftTrigger&&!(exited.pad.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER),"leaving mid-hold releases Investigate without deploying rope");
+    step(hub,0);
+    auto rope=step(hub,1);
+    require(!rope.pad.bLeftTrigger&&rope.ropeTrigger,"fresh LT is rope in hub");
+    step(hub,0);
+   }
+   const auto& last=canvases[9];
+   mem[task+8]=last.taskId;
+   require(step(last.root,1).unarmedTrigger,"start at the final canvas");
+   mem[task+8]=0xe459cf95;
+   auto finished=step(last.root,1);
+   require(!finished.pad.bLeftTrigger&&!finished.ropeTrigger,"finishing while holding Investigate ends it in place");
+   step(last.root,0);
+   require(step(last.root,1).ropeTrigger,"fresh LT is rope even on return to a completed canvas");
+  }
+  for(auto id:{0x3abedfd2u,0xe459cf95u,0x3b16b371u,0u}){ // intro, final photos, exit, unknown
+   mem[task+8]=id;
+   for(const auto& canvas:canvases)require(!active(canvas.root),"no Investigate before/after puzzle even at a canvas");
+  }
+  mem[task+8]=0xa7d49a72;require(!active(canvases[0].root),"returning to a previous room");
+  mem[chapter+8]=0;require(!active(canvases[3].root),"wrong chapter");
+  mem[chapter+8]=0xef43106d;mem[link]=link;require(!active(canvases[3].root),"broken task list");
+  mem[link]=0x5000;mem[0x5000]=list;mem[0x5010]=0x6000;mem[0x6008]=0xe459cf95;mem[0x60f8]=chapter;
+  require(!active(canvases[3].root),"photo phase overrides a retiring active room");
+  mem[list]=list;require(!active(canvases[3].root),"loading or empty task list");
+  puts("Founders: all 10 painting markers, 3 rooms, task changes, confirmation, exit and rope passed (offline).");return 0;
+ }
  if(argc==2&&!strcmp(argv[1],"--rope-trigger")){
   {
    MotionMapper mapper;MotionMappingOptions options;auto sample=neutral(hands::Profile::Touch);
    float ordinary[]{-57.6306f,7.0383f,-112.8138f},keycard[]{-17.2383f,4.0047f,-18.3051f},portrait[]{600.1444f,166.6027f,-716.7717f};
    auto auction=[] {return true;};auto other=[] {return false;};
    float retry[]{-14.691f,4.f,-5.781f};
-   require(keycardInteractionArea(true,keycard,other)&&!portraitZoomAllowed(true,true,keycard)&&portraitZoomAllowed(true,true,portrait),"card and portrait LT routes");
-   require(keycardInteractionArea(true,retry,auction)&&!keycardInteractionArea(true,retry,other)&&!portraitZoomAllowed(true,true,retry),"recorded ballroom retry requires auction outfit outside first approach");
+   require(keycardInteractionArea(true,keycard,other)&&portraitRoomAt(true,true,keycard)==PortraitRoom::None&&portraitRoomAt(true,true,portrait)==PortraitRoom::First,"card and portrait LT routes");
+   require(keycardInteractionArea(true,retry,auction)&&!keycardInteractionArea(true,retry,other)&&portraitRoomAt(true,true,retry)==PortraitRoom::None,"recorded ballroom retry requires auction outfit outside first approach");
    {MotionMapper card;for(int tick=100;tick<=164;tick+=16){
     sample.tick=tick;sample.hands[0].trigger=(tick==116||tick==148)?1.f:0.f;
     auto input=card.update(sample,InputRoute::Combat,options,tick,false,false,false,true,false,{},false,0,false,false,DuelPhase::Inactive,true);
     require(!input.ropeTrigger&&!(input.pad.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)&&input.pad.bLeftTrigger==(sample.hands[0].trigger?255:0),"first and repeat card presses send LT without rope LB");
    }}
-   const bool interaction=keycardInteractionArea(true,ordinary,auction)||portraitZoomAllowed(true,true,ordinary);
+   const bool interaction=keycardInteractionArea(true,ordinary,auction)||portraitRoomAt(true,true,ordinary)!=PortraitRoom::None;
    for(unsigned tick:{100u,116u,132u,148u}){
     sample.tick=tick;sample.hands[0].trigger=(tick==116||tick==132)?1.f:0.f;
     const auto m=mapper.update(sample,InputRoute::Combat,options,tick,false,false,false,interaction,false);
@@ -1271,11 +1344,12 @@ int main(int argc,char** argv){try{
   }
   {
    float keycard[]{-17.238298f,4.004713f,-18.305122f};
-   require(!portraitZoomAllowed(true,true,keycard),"recorded U4 keycard reach");
+   require(portraitRoomAt(true,true,keycard)==PortraitRoom::None,"recorded U4 keycard reach");
    float canvas[]{600.1444f,166.6027f,-716.7717f};
-   require(portraitZoomAllowed(true,true,canvas)&&!portraitZoomAllowed(false,true,canvas)&&!portraitZoomAllowed(true,false,canvas),"only the U4 Founders puzzle permits portrait zoom");
-   canvas[1]+=5;require(!portraitZoomAllowed(true,true,canvas),"outside puzzle floor");
-   canvas[1]-=5;canvas[0]+=26;require(!portraitZoomAllowed(true,true,canvas),"outside puzzle rooms");
+   require(portraitRoomAt(true,true,canvas)==PortraitRoom::First&&portraitRoomAt(false,true,canvas)==PortraitRoom::None&&portraitRoomAt(true,false,canvas)==PortraitRoom::None,"only the U4 Founders puzzle permits portrait zoom");
+   canvas[1]+=5;require(portraitRoomAt(true,true,canvas)==PortraitRoom::None,"outside puzzle floor");
+   const float dial[]{617.561f,166.607f,-705.858f};
+   require(portraitRoomAt(true,true,dial)==PortraitRoom::None,"central dial at the gallery's elevation");
    require(portraitPoseMatches(3,3,100,110,120)&&!portraitPoseMatches(3,4,100,110,120)&&
     !portraitPoseMatches(3,3,100,0,120)&&!portraitPoseMatches(3,3,100,200,201),"portrait camera owner, LT release and stale pose");
    require(portraitInspectionFresh(100,200)&&!portraitInspectionFresh(100,201)&&
