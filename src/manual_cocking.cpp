@@ -1,6 +1,7 @@
 #include "manual_cocking.hpp"
 #include "camera_hook.hpp"
 #include "manual_reload_policy.hpp"
+#include "manual_reload_gate.hpp"
 #include "native_reload_part.hpp"
 #include "cocking_grip.hpp"
 #include "alpha_settings.hpp"
@@ -208,11 +209,11 @@ void processManualCocking(const NativePlayerSample& p){
   // A known streamed rig can relocate during a read. Retry that short gap
   // promptly; only genuinely unsupported/new profiles use the slow retry.
   retry=now+(part.weapon==next.weapon&&part.total?50:3000);
+  uint32_t type{};if(!readManualReloadType(weapon,lostLegacy(),type,readField<uint32_t>))return;
   ReloadPartProfile refreshed;
   boltRifle=manualBoltRifle(weapon);
   bool moving=loadWeaponMovingPart(weapon,playerIdentity(p),boltRifle?0x45513bb7:0x3e0d0961,refreshed);
-  uint32_t type{};
-  if(!moving&&boltRifle&&lostLegacy()&&readField(weapon+0x860,type)&&type==0x10ea501e)
+  if(!moving&&boltRifle&&lostLegacy()&&type==0x10ea501e)
    moving=loadWeaponMovingPart(weapon,playerIdentity(p),0x39f475e2,refreshed); // RPA weights the handle, joint 5.
   ready=moving&&(boltRifle||reload_audio::supportsCocking(p));
   if(ready){

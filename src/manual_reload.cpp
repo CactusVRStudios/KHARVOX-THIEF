@@ -41,8 +41,11 @@ bool context(const NativePlayerSample& p){return p.player&&p.weapon&&(lostLegacy
  shoulderGrabContext(p.state)&&(lostLegacy()||(!nativeHandAction(p)&&!firstPersonRopePullActive(p)))&&
  pointer(p.weapon)==image()+gameRva(0x28fa708,0x2a47f90)&&pointer(p.weapon+0x108)==p.player;}
 ManualReloadKey keyFor(const NativePlayerSample& p,const hands::Snapshot& input){
- const auto weapon=activeControllerWeapon(p);uint32_t generation{};if(weapon)readField(weapon+0xbc,generation);
- return {playerInputIdentity(p,firstPersonRecenterSerial()),{controllerWeaponIdentity(p,weapon),generation},input.session,input.bindingsEpoch};
+ ManualReloadKey key{playerInputIdentity(p,firstPersonRecenterSerial()),{},input.session,input.bindingsEpoch};
+ const auto weapon=activeControllerWeapon(p);uint32_t type{},generation{};
+ if(readManualReloadType(weapon,lostLegacy(),type,readField<uint32_t>)&&readField(weapon+0xbc,generation))
+  key.weapon={controllerWeaponIdentity(p,weapon),generation};
+ return key;
 }
 bool fresh(const hands::Snapshot& input,uint64_t now){return input.focused&&input.headTracked&&input.hands[0].tracked&&input.hands[1].tracked&&input.tick&&now>=input.tick&&now-input.tick<=100;}
 bool leftReleased(const hands::Snapshot& input){
@@ -80,7 +83,7 @@ void idleMagazine(const ManualReloadKey& key,uint64_t now){
 }
 bool prepareManualPart(uintptr_t weapon,NativeObjectIdentity owner,ReloadPartProfile& partOut,
                        ShotgunReloadParts& bundle,ManualReloadItem& item,bool inventory=false){
- uint32_t type{},category{};if(!readField(weapon+gameRva(0x820,0x860),type))return false;
+ uint32_t type{},category{};if(!readManualReloadType(weapon,lostLegacy(),type,readField<uint32_t>))return false;
  const auto vtable=pointer(weapon);
  if(vtable==image()+gameRva(rpgWeaponVtableRva,0x2a97eb0)){
   item=ManualReloadItem::Rocket;
@@ -116,6 +119,7 @@ void rememberCapability(const InventoryReloadOwner& owner,uint32_t type,bool sup
  capabilities.push_back({owner.player,owner.weapon,type,supported,now});
 }
 bool supportsManual(uintptr_t weapon,const InventoryReloadOwner& owner){
+ uint32_t type{};if(!readManualReloadType(weapon,lostLegacy(),type,readField<uint32_t>))return false;
  NativePlayerSample player{};player.player=owner.actor;player.weapon=owner.control;
  player.handle=owner.player.handle;player.generation=owner.player.generation;
  const auto loadout=controllerWeaponStartup(player);
@@ -130,7 +134,7 @@ bool supportsManual(uintptr_t weapon,const InventoryReloadOwner& owner){
   // the first equipped pose. Verify the inventory asset during that gap too.
   if(!rpgInstalled||pointer(weapon)!=image()+gameRva(rpgWeaponVtableRva,0x2a97eb0))return false;
  }
- uint32_t type{};if(!readField(weapon+gameRva(0x820,0x860),type))return false;const auto now=GetTickCount64();
+ const auto now=GetTickCount64();
  {std::lock_guard lock(capabilityMutex);for(const auto& c:capabilities)
   if(c.owner==owner.player&&c.weapon==owner.weapon&&c.type==type&&(c.supported||(now>=c.tick&&now-c.tick<1000)))return c.supported;
  }

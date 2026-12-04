@@ -224,7 +224,7 @@ sealed class Launcher : Window {
             diagrams.Children.Add(image);
         }
         Heading(notes,"Quick controls");
-        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Squeeze the grip at that shoulder to draw or holster. With Manual reload on, take a fresh magazine from the opposite shoulder. Simply bring it to the weapon to reload. There is no mag eject button.",14,Brushes.White);
+        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Squeeze the grip at that shoulder to draw or holster. With Manual reload on, take a fresh magazine from the opposite shoulder. Simply bring it to the weapon to reload. There is no mag eject button. For the attic toy pistol, release the trigger, then squeeze and release the weapon-hand grip away from your shoulder.",14,Brushes.White);
         basics.Margin=new Thickness(0,0,0,7);notes.Children.Add(basics);
         var leftHand=Text("In Left Hand Mode, move with the right stick, turn with the left and draw from the left shoulder. Vehicles, mounted guns and lockpicking keep their usual controls.",14,Brushes.White);
         leftHand.Margin=new Thickness(0,0,0,16);notes.Children.Add(leftHand);

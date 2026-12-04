@@ -24,6 +24,15 @@ void checkInventoryLayout(bool legacy){
   out=static_cast<std::remove_reference_t<decltype(out)>>(it->second);return true;
  };
  const auto owner=inventoryReloadOwner(base,gun,read,-1,legacy);
+ // Checkpoint with the toy already equipped, then switch to an ordinary pistol and back.
+ const auto typeField=gun+(legacy?0x860:0x820);uint32_t type{};
+ assert(!readManualReloadType(gun,legacy,type,read));
+ memory[typeField]=0xa0884721u;
+ assert(readManualReloadType(gun,legacy,type,read)==legacy);
+ memory[typeField]=0x08e26ab0u; // beretta-pistol
+ assert(readManualReloadType(gun,legacy,type,read)&&type==0x08e26ab0u);
+ memory[typeField]=0xa0884721u;
+ assert(readManualReloadType(gun,legacy,type,read)==legacy);
  assert(owner.valid()&&owner.index==1&&owner.player.matches(actorNode,17)&&owner.weapon.matches(gunNode,6));
  assert(!inventoryReloadOwner(base,gun,read,-1,!legacy).valid());
  assert(!inventoryReloadOwner(base,gun,read,0,legacy).valid());

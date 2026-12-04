@@ -2,6 +2,10 @@
 #include "weapon_startup.hpp"
 #include <string_view>
 namespace thief {
+// ss-hom-nerf-fight gives the player "toy-gun". The attic script tracks its darts.
+template<class Read> bool readManualReloadType(uintptr_t weapon,bool legacy,uint32_t& type,Read read){
+ return weapon&&read(weapon+(legacy?0x860:0x820),type)&&(legacy||type!=0xa0884721u);
+}
 inline bool manualReloadCategory(unsigned category,std::string_view name){
  if(name.empty()||name.find("shotgun")!=name.npos)return false;
  if(category==1)return true;
