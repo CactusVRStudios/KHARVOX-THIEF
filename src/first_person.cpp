@@ -7,9 +7,12 @@
 #include "roomscale_follow.hpp"
 #include "traversal_view.hpp"
 #include "climb_input.hpp"
+#include "manual_climb_gesture.hpp"
+#include "piton_input.hpp"
 #include "boat_controls.hpp"
 #include "turret_control.hpp"
 #include "cover_state.hpp"
+#include "combat_control.hpp"
 #include "free_cover.hpp"
 #include "free_cover_policy.hpp"
 #include "ground_move_mode.hpp"
@@ -807,7 +810,8 @@ bool applyFirstPersonCamera(const NativePlayerSample& player,const SceneSample& 
   rig.baseYaw=heading(native);rig.turn.artificialYaw=0;
  }
  rig.boat=boat;rig.boatFirst=boatFirst;rig.boatYaw=heading(body,rig.boatYaw);
- rig.weaponHands=controllerWeaponState(player.body,player.state)||player.body==BodyContext::MountedWeapon;
+ rig.weaponHands=controllerWeaponState(player.body,player.state)||player.body==BodyContext::MountedWeapon||
+  (alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(player.state));
  mountedInput(s.firstPerson&&!alphaFlatTestEnabled()&&player.body==BodyContext::MountedWeapon);
  if(player.body==BodyContext::Swimming&&rig.body!=BodyContext::Swimming){
   rig.swimEye={};rig.swimPosture=0;rig.headZero=head.position;rig.follow={};rig.view={};
@@ -1450,6 +1454,66 @@ void firstPersonMovement(const hands::Snapshot& sample,XINPUT_GAMEPAD& pad,bool 
  // command against yesterday's cached root. Physical stick input is unchanged.
  if(!manualNative){pad.sThumbLX=SHORT(std::clamp(outX,-1.f,1.f)*32767);pad.sThumbLY=SHORT(std::clamp(outY,-1.f,1.f)*32767);}
 }
+bool firstPersonManualClimb(const NativePlayerSample& player,const hands::Snapshot& input,XINPUT_GAMEPAD& pad){
+ static const bool enabled=[] { wchar_t value[2]{}; return GetEnvironmentVariableW(L"THIEF_EXPERIMENTAL_HAND_CLIMB",value,2)==1&&value[0]==L'1'; }();
+ if(!enabled)return false;
+ std::lock_guard lock(rigMutex);
+ static FreeHandClimbGesture gesture;
+ static uint64_t attachment{},session{},bindings{},recenter{};
+ static uintptr_t owner{};
+ static uint32_t generation{};
+ const auto now=GetTickCount64();
+ ClimbContactSample edge{};
+ if(alphaFlatTestEnabled()||!alphaSettings().firstPerson||!nativeClimbReady||!fresh()||
+    rig.owner!=player.handle||rig.generation!=player.generation||!rig.edgeInput||
+    strcmp(player.state,".?AVEdge@Player@@")||!input.focused||!input.headTracked||
+    !input.tick||now<input.tick||now-input.tick>100||!readClimbContact(player,edge)){
+  gesture.clear();owner=0;return false;
+ }
+ const auto serial=recenterSerial.load();
+ if(owner!=player.handle||generation!=player.generation||attachment!=edge.attachment||
+    session!=input.session||bindings!=input.bindingsEpoch||recenter!=serial){
+  gesture.clear();owner=player.handle;generation=player.generation;attachment=edge.attachment;
+  session=input.session;bindings=input.bindingsEpoch;recenter=serial;
+ }
+ const Quat orientation{edge.rotation[0],edge.rotation[1],edge.rotation[2],edge.rotation[3]};
+ const Vec3 center{edge.position[0],edge.position[1],edge.position[2]};
+ const auto contactRight=circlevr::rotate(orientation,{-1,0,0});
+ const Vec3 first=center-contactRight*edge.halfSpan;
+ const Vec3 second=center+contactRight*edge.halfSpan;
+ const auto line=second-first;
+ const float lineLength=circlevr::length(line);
+ const auto nativeRight=circlevr::rotate(orientation,{-1,0,0});
+ const float flatRight=std::hypot(nativeRight.x,nativeRight.z);
+ if(!finite(line)||!std::isfinite(flatRight)||flatRight<.1f){gesture.clear();return false;}
+ const Vec3 wallRight{nativeRight.x/flatRight,0,nativeRight.z/flatRight};
+ const auto viewBasis=yaw(rig.baseYaw+rig.turn.artificialYaw-rig.referenceYaw);
+ std::array<ManualClimbHand,2> hands{};
+ for(unsigned i=0;i<hands.size();++i){
+  const auto& hand=input.hands[i];Pose world{};
+  if(!handPose(hand,false,world))continue;
+  const auto& grip=hand.grip.position;
+  const auto position=circlevr::rotate(viewBasis,{-grip.x,grip.y,-grip.z});
+  const auto relative=world.position-first;
+  const float along=lineLength>.01f?std::clamp((relative.x*line.x+relative.y*line.y+relative.z*line.z)/(lineLength*lineLength),0.f,1.f):0.f;
+  const auto near=relative-line*along;
+  const bool index=hand.profile==thief::hands::Profile::Index;
+  const float squeeze=index?hand.squeezeForce:hand.squeeze;
+  if(!std::isfinite(squeeze))continue;
+  hands[i]={position.x*wallRight.x+position.y*wallRight.y+position.z*wallRight.z,position.y,true,
+   squeeze>=(index?.20f:.65f),circlevr::length(near)<=.23f*alphaSettings().scale};
+ }
+ const auto gaze=circlevr::rotate(rig.cameraRotation,{0,0,1});
+ const auto wallForward=circlevr::rotate(orientation,{0,0,1});
+ const bool topIntent=gaze.y>.90f||(gaze.y>-.21f&&gaze.x*wallForward.x+gaze.z*wallForward.z>.20f);
+ const auto pick=readPickContext(player,PickPhase::Traversal,reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)),
+  [](uintptr_t address,auto& value){return readField(address,value);},lostLegacy());
+ const auto cmd=gesture.update(hands,input.tick,topIntent,pick.planted>0);
+ pad.sThumbLX=SHORT(cmd.x*32767.f);pad.sThumbLY=SHORT(cmd.y*32767.f);
+ if(cmd.launch)pad.wButtons|=XINPUT_GAMEPAD_A;
+ if(cmd.drop)pad.wButtons|=XINPUT_GAMEPAD_B;
+ return true;
+}
 bool firstPersonHand(unsigned hand,bool aim,Pose& result){
  if(hand>1)return false;auto sample=hands::visualLatest();if(!sample.focused||!sample.tick||GetTickCount64()-sample.tick>150)return false;
  std::lock_guard lock(rigMutex);if(!fresh()||rig.ledgeJump||!rig.weaponHands)return false;
@@ -1512,9 +1576,13 @@ bool firstPersonTurretAxis(const NativePlayerSample& player,NativeObjectIdentity
 bool firstPersonArmTargets(const NativePlayerSample& player,Pose (&poses)[2],bool (&tracked)[2],Pose* carriedHead){
  tracked[0]=tracked[1]=false;if(nativeHandOwnsPose(player))return false;const auto sample=hands::visualLatest();
  if(!sample.focused||!sample.tick||GetTickCount64()-sample.tick>150)return false;
+ const bool armedLedge=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(player.state);
+ const unsigned firingHand=weaponHand(player.body);
+ if(armedLedge&&(!controllerWeaponStartup(player).equipped()||
+    controllerWeaponSlot(player,activeControllerWeapon(player))!=0))return false;
  std::lock_guard lock(rigMutex);
  if(!alphaSettings().firstPerson||!fresh()||rig.owner!=player.handle||rig.generation!=player.generation||!player.rootValid||
-    rig.ledgeJump||rig.mantle.active()||!trackedFirstPersonArms(rig.body)||!trackedFirstPersonArms(player.body,player.state)||(rig.boat&&!rig.boatFirst))return false;
+    rig.ledgeJump||rig.mantle.active()||(!armedLedge&&(!trackedFirstPersonArms(rig.body)||!trackedFirstPersonArms(player.body,player.state)))||(rig.boat&&!rig.boatFirst))return false;
  rebaseRoomscaleParent(player);
  settleRoomscale(player,rig.head,GetTickCount64());
  // Cover alignment must precede BOTH hands and camera, just like stick
@@ -1541,7 +1609,7 @@ bool firstPersonArmTargets(const NativePlayerSample& player,Pose (&poses)[2],boo
   const auto carrier=circlevr::rotate(body,rig.postureEye.position)-circlevr::rotate(rig.upperFrame.orientation,rig.postureEye.position);
   step=step+carrier;
  }
- for(unsigned h=0;h<2;++h)if((tracked[h]=handPose(sample.hands[h],false,poses[h])))poses[h].position=poses[h].position+step;
+ for(unsigned h=0;h<2;++h)if((!armedLedge||h==firingHand)&&(tracked[h]=handPose(sample.hands[h],false,poses[h])))poses[h].position=poses[h].position+step;
  if(carriedHead)*carriedHead={rig.cameraRotation,rig.cameraPosition+step}; // gunstock uses exactly the arms' carrier/update phase
  rig.coverCarrier.ready=tracked[0]||tracked[1];
  rig.coverCarrier.anchor=rig.cameraPosition+step;rig.coverCarrier.root={player.root[0],player.root[1],player.root[2]};

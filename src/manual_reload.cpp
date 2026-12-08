@@ -148,6 +148,12 @@ bool blockReload(uintptr_t weapon,int index,uintptr_t control,const char* source
  const auto read=[](uintptr_t a,auto& v){return readField(a,v);};
  const auto owner=inventoryReloadOwner(image(),weapon,read,index,lostLegacy());
  if(!owner.valid()||(control&&owner.control!=control)||permit.allows(owner)||!supportsManual(weapon,owner))return false;
+ const auto scene=observeScene();
+ if(scene.kind==NativeScene::GameplayCandidate){
+  const auto player=observeNativePlayer(scene.manager);
+  if(owner.player==playerIdentity(player)&&ledgeWeaponContext(player.state)&&controllerWeaponSlot(player,weapon)==0)
+   return false;
+ }
  const auto again=inventoryReloadOwner(image(),weapon,read,owner.index,lostLegacy());
  if(!again.valid()||again.player!=owner.player||again.weapon!=owner.weapon||again.control!=owner.control)return false;
  static std::atomic<unsigned> reports{};

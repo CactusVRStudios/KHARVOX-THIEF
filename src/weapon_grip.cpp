@@ -594,7 +594,7 @@ void clearWeaponGripFrame(const NativePlayerSample& p){
  std::lock_guard lock(mutex);
  if(state.handle==p.handle&&state.generation==p.generation){
   state.armsApplied=state.gestureFrame=false;state.gestureHands={};state.gripHands={};
-  if(!trackedFirstPersonArms(p.body,p.state)||!controllerWeaponState(p.body,p.state)){
+  if((!armedLedgeState(p.state)&&!trackedFirstPersonArms(p.body,p.state))||!controllerWeaponState(p.body,p.state)){
    // Native traversal owns the arms. Keep weapon-relative contacts, but
    // discard calibration windows and wait for the return blend to settle.
    state.captureAfter=GetTickCount64()+350;
@@ -627,7 +627,8 @@ WeaponGripScope::WeaponGripScope(const NativePlayerSample& p,uintptr_t anim,uint
  // still be at a holster or the opposite hand. Do not learn that transition.
  if(!controllerWeaponPrimaryAttached(p,weapon))return;
  uint32_t type{};if(lostLegacy()&&readField(weapon+0x860,type))modelGrip_=legacyGripFit(equippedLegacyAttachmentType(weapon,type));
- if(!trackedFirstPersonArms(p.body,p.state))return;
+ if(!(alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state))&&
+    !trackedFirstPersonArms(p.body,p.state))return;
  if(!ensureLayout(p,anim,skeleton,asset))return;
  if(s.primarySide!=main){s.profiles.clear();s.primarySide=main;}
  Local primaryLocal{},oppositeLocal{};

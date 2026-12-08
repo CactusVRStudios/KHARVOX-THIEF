@@ -127,6 +127,10 @@ sealed class LauncherPackage {
   }
  }
  public void Verify(){foreach(var f in Manifest.files)if(!Matches(f))throw new InvalidDataException("Cached file missing or modified: "+f.path);}
- public Dictionary<string,object> Defaults(){return LauncherFiles.ReadJson(FilePath("profiles/"+Manifest.release+".json"));}
+ public Dictionary<string,object> Defaults(){
+  var defaults=LauncherFiles.ReadJson(FilePath("profiles/"+Manifest.release+".json"));
+  if(!defaults.ContainsKey("manual_climbing"))defaults["manual_climbing"]=false;
+  return defaults;
+ }
 }
 }

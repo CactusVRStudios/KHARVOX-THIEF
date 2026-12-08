@@ -281,7 +281,8 @@ void update(safetyhook::Context& c){
   if(now>=due&&next.compare_exchange_strong(due,now+2000))logf("ALPHA duel native saber animation owner=%p generation=%u",(void*)p.handle,p.generation);
   return;
  }
- if(!trackedFirstPersonArms(p.body,p.state)){
+ if(!(alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state))&&
+    !trackedFirstPersonArms(p.body,p.state)){
   static std::atomic<uint64_t> next{};const auto now=GetTickCount64();auto due=next.load();
   if(now>=due&&next.compare_exchange_strong(due,now+2000))logf("ALPHA native contact arms state=%s body=%s; controller IK bypassed, native holds retained",p.state,bodyContextName(p.body));
   return;
