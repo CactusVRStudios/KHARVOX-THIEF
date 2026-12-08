@@ -69,6 +69,8 @@ static class LaunchSettings {
   if(!s.ContainsKey("disable_cracktro"))s["disable_cracktro"]=false;
   if(!s.ContainsKey("cinema_room"))s["cinema_room"]=true;
   if(!(s["cinema_room"] is bool))throw new InvalidDataException("Invalid setting: cinema_room");
+  if(!s.ContainsKey("manual_climbing"))s["manual_climbing"]=false;
+  if(!(s["manual_climbing"] is bool))throw new InvalidDataException("Invalid setting: manual_climbing");
   if(!s.ContainsKey("left_hand_mode"))s["left_hand_mode"]="off";
   Choice(s,"left_hand_mode","off","full","sticks","standard-sticks");
   s["release"]=defaults["release"];Fixed(s);
@@ -212,6 +214,7 @@ sealed class LauncherEngine {
   env["THIEF_CROUCH_TOGGLE"]=(string)s["crouch_mode"]=="toggle"?"1":"0";
   env["THIEF_SNAP_TURN"]=(string)s["turn_mode"]=="snap"?"1":"0";
   env["THIEF_LEGACY_SPATIAL_EYES"]=(bool)s["temporal_aa"]?"0":"1";
+  env["THIEF_EXPERIMENTAL_HAND_CLIMB"]=(string)s["game_mode"]=="full_vr"&&(bool)s["manual_climbing"]?"1":"0";
   env["THIEF_FG_COMMUNITY"]=(bool)s["frame_generation"]?"1":"0";
   env["THIEF_FG_COMMUNITY_DIR"]=package.FilePath("runtimes/dlss-unlocked-0.4.0");
   env["THIEF_FG_RUNTIME_DIR"]=package.FilePath("runtimes/nvidia-dlssg-310.9.1");

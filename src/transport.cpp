@@ -549,10 +549,15 @@ void Transport::run() {
    // images during a producer gap on OFXR, with their ORIGINAL render poses.
    // No GPU recopy/release, new pair serial or fabricated fresh/FG sample.
    // Never retain a prior level/menu/recenter epoch into a new route.
-   if((externalFrameLoop||independentCinema||nativeRealPacing)&&!pair&&!wantsCinema&&trackingActive&&fs.shouldRender){
+   const bool legacyCinemaGap=thief::lostLegacy()&&routeScene.kind==thief::NativeScene::Cutscene;
+   if((externalFrameLoop||independentCinema||nativeRealPacing||legacyCinemaGap)&&!pair&&!wantsCinema&&trackingActive&&fs.shouldRender){
     auto retained=stereoPresenter->retainedPair();
-    if(retained&&(externalFrameLoop||retained->eyes[0].rig.cinema||
-       thief::xrRetainRealPair(externalFrameLoop,thief::frameGenerationRequested(),retained->generated,true,true))&&
+    const auto now=GetTickCount64();
+    const bool retainLegacyCinema=legacyCinemaGap&&retained&&retained->eyes[0].rig.cinema&&
+       now>=retained->createdAt&&now-retained->createdAt<=45;
+    if(retained&&(retainLegacyCinema||((externalFrameLoop||independentCinema||nativeRealPacing)&&
+       (externalFrameLoop||retained->eyes[0].rig.cinema||
+       thief::xrRetainRealPair(externalFrameLoop,thief::frameGenerationRequested(),retained->generated,true,true))))&&
        retained->eyes[0].rig.epoch==thief::stereoRig().epoch&&thief::stereoRigMatches(retained->eyes[0].rig,routeScene))pair=std::move(retained);
    }
    loopMarks[3]=thief::performanceTick();

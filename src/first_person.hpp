@@ -85,4 +85,6 @@ void firstPersonMovement(const hands::Snapshot&,XINPUT_GAMEPAD& pad,bool manualN
 void installAlphaInput();
 // Simulation-thread delivery when native Crouch skips ordinary select input.
 bool processControllerWeaponChoice(const NativePlayerSample&);
+NativeObjectIdentity holsteringWeaponForPlayer(const NativePlayerSample&);
+bool firstPersonManualClimb(const NativePlayerSample&,const hands::Snapshot&,XINPUT_GAMEPAD&);
 }

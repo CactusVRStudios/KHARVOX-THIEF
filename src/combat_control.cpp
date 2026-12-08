@@ -31,7 +31,10 @@ bool combatOwner(uintptr_t controller,NativePlayerSample& player){
  if((!alphaSettings().independentAim&&!alphaFlatTestEnabled())||!(lostLegacy()?lostLegacyFirstPersonActive():firstPersonActive()))return false;
  const auto scene=observeScene();if(scene.kind!=NativeScene::GameplayCandidate)return false;
  player=observeNativePlayer(scene.manager);
- if(!controllerWeaponState(player.body,player.state))return false;
+ if(!controllerWeaponState(player.body,player.state)){
+  if(!alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)||!ledgeWeaponContext(player.state)||
+     controllerWeaponSlot(player,activeControllerWeapon(player))!=0)return false;
+ }
  return player.player&&pointer(controller+0x108)==player.player;
 }
 bool ownedWeapon(uintptr_t weapon,const NativePlayerSample& player){
@@ -197,10 +200,13 @@ void crouchFire(safetyhook::Context& c){
  unsigned char accepted{};int queued{};
  if(pointer(c.rdi)!=image()+gameRva(0x28d5e68,0x2a23568)||!readField(c.rdi+0x1b8,accepted)||
     !readField(c.rdi+0x1e0,queued))return;
- NativePlayerSample p;if(!combatOwner(c.rdi,p)||p.fire!=c.rdi||!freeCoverCrouchOwned(p))return;
+ NativePlayerSample p;if(!combatOwner(c.rdi,p)||p.fire!=c.rdi)return;
+ const bool hanging=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&!strcmp(p.state,".?AVEdge@Player@@");
+ if(!hanging&&!freeCoverCrouchOwned(p))return;
  const auto input=hands::latest();const auto now=GetTickCount64();
  if(!input.focused||!input.tick||now<input.tick||now-input.tick>100||!input.hands[weaponHand(p.body)].tracked)return;
  const auto weapon=activeControllerWeapon(p);const auto weaponHandle=controllerWeaponIdentity(p,weapon);uint64_t ticket{};uint32_t gen{},mode{};
+ if(hanging&&(controllerWeaponSlot(p,weapon)!=0||input.hands[weaponHand(p.body)].trigger<=.25f))return;
  if(!weaponHandle||!readField(weapon+0xbc,gen)||!readField(p.fire+0x150,ticket)||!readField(p.weapon+0x134,mode))return;
  static FreeCrouchShot shot;static std::mutex shotMutex;
  bool enqueue=false;
@@ -633,10 +639,12 @@ uint64_t lastLegacyShotTick(){return observedShotTick.load(std::memory_order_rel
 bool nativeControllerMuzzle(circlevr::Pose& out,uintptr_t expected){
  if(!alphaSettings().independentAim||alphaFlatTestEnabled()||!(lostLegacy()?lostLegacyFirstPersonActive():firstPersonActive()))return false;
  const auto p=observeNativePlayer();
- if(!controllerWeaponState(p.body,p.state))return false;
+ const bool ledge=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state);
+ if(!ledge&&!controllerWeaponState(p.body,p.state))return false;
  circlevr::Pose tracking;if(!(lostLegacy()?lostLegacyHand(p,weaponHand(p.body),true,tracking):firstPersonHand(weaponHand(),true,tracking)))return false;
  const auto weapon=activeControllerWeapon(p);if(!weapon||(expected&&expected!=weapon))return false;
- if(lostLegacy()){out=tracking;return readRenderedWeaponMuzzle(weapon,out);}
+ if(ledge&&controllerWeaponSlot(p,weapon)!=0)return false;
+ if(lostLegacy()||ledge){out=tracking;return readRenderedWeaponMuzzle(weapon,out);}
  // Native 144c1f9..144c216 consumes this same cached world muzzle. The
  // asset muzzle getter/attachment update owns it; no arbitrary grip offset.
  float pose[8]{};if(!readMemory(weapon+0x930,pose,sizeof(pose)))return false;

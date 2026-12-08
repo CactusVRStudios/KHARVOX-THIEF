@@ -2,6 +2,7 @@
 #include "body_visibility.hpp"
 #include "head_asset_cache.hpp"
 #include "camera_hook.hpp"
+#include "first_person.hpp"
 #include "self_visibility_props.hpp"
 #include "scene_state.hpp"
 #include <safetyhook.hpp>
@@ -17,7 +18,7 @@ struct GearDraw {
  NativeObjectIdentity prop; // Owns the attachment to the player's rig.
  uintptr_t mesh{},slot{};uint8_t locator{};bool coil{};int inventorySlot{-1};
  NativeObjectIdentity strap{}; // When present, the drawable belongs to this child of prop.
- bool characterCloth{};
+ bool characterCloth{},holstering{};
 };
 struct Heads {
  std::unordered_map<uintptr_t,GearDraw> gear;
@@ -53,7 +54,7 @@ NativeObjectIdentity identityAt(uintptr_t address){
  if(!readField(address,id.handle)||!readField(address+8,id.generation))return {};
  return id;
 }
-void collectGear(Heads& h){
+void collectGear(Heads& h,NativeObjectIdentity holstering){
  const NativeObjectIdentity owner{h.handle,h.generation};
  const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
  auto collectMesh=[&](uintptr_t object,GearDraw gear){
@@ -78,6 +79,15 @@ void collectGear(Heads& h){
  auto collect=[&](NativeObjectIdentity id,int inventorySlot=-1){
   auto prop=resolveNativeIdentity(id,field);uint8_t locator{};uint32_t tag{};int16_t bone{};
   if(!prop||identityAt(prop+gameRva(0x4c0,0x4e0))!=owner)return;
+  if(holstering.valid()&&id==holstering&&inventorySlot>=0&&inventorySlot<=1){
+   GearDraw gear{.prop=id,.inventorySlot=inventorySlot,.holstering=true};
+   collectMesh(prop,gear);
+   if(inventorySlot==1){
+    gear.strap=attachedRifleStrap(prop,id,base,field,lostLegacy());
+    collectMesh(resolveNativeIdentity(gear.strap,field),gear);
+   }
+   return;
+  }
   uintptr_t clothType{};
   if(alphaSettings().bodyVisibility==BodyVisibility::HandsOnly&&readField(prop,clothType)&&
      clothType==base+gameRva(0x2a57ff0,0x2baf780)){
@@ -132,7 +142,12 @@ void filter(safetyhook::Context& c){
      (g.inventorySlot<0||currentInventorySlot(h->player,base,g.inventorySlot,g.prop,field,lostLegacy()))&&
      (g.coil?stowedRope(h->player,owner,base,field,lostLegacy())==g.prop:
       identityAt(prop+gameRva(0x4c0,0x4e0))==owner&&
-       (g.characterCloth||(readField(prop+gameRva(0x678,0x688),locator)&&locator==g.locator)))){
+       (g.holstering||g.characterCloth||(readField(prop+gameRva(0x678,0x688),locator)&&locator==g.locator)))){
+   if(g.holstering){
+    NativePlayerSample identity{};
+    identity.handle=h->handle;identity.generation=h->generation;
+    if(holsteringWeaponForPlayer(identity)!=g.prop)return;
+   }
    uintptr_t meshOwner=prop;
    if(g.strap.valid())
     meshOwner=attachedRifleStrap(prop,g.prop,base,field,lostLegacy())==g.strap?resolveNativeIdentity(g.strap,field):0;
@@ -191,7 +206,7 @@ void updateAlphaSelfVisibility(const NativePlayerSample& player,bool active,bool
  }
  auto h=std::make_shared<Heads>();h->handle=player.handle;h->generation=player.generation;
  if(!owned(*h,h->player,h->mesh)){heads.store({});clearBodyVisibility();return;}
- collectGear(*h);
+ collectGear(*h,holsteringWeaponForPlayer(player));
  prepareBodyVisibility(h->player,h->handle,h->generation,h->mesh);
  const auto mesh=h->mesh;
  uintptr_t records{};uint32_t count{};

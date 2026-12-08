@@ -43,7 +43,7 @@ sealed class Launcher : Window {
     Grid footer; int helpIndex;
     readonly TextBlock status=new TextBlock();
     TextBox gamePath,runtimePath;
-    Button launch;
+    Button launch,launchLostLegacy;
     bool busy;
     static Brush Brush(string color){return (Brush)new BrushConverter().ConvertFromString(color);}
     object Value(string key){object v;return settings.TryGetValue(key,out v)?v:null;}
@@ -118,6 +118,8 @@ sealed class Launcher : Window {
         Bool(render,"enable_logging","Enable Logging",
             "Saves diagnostic logs for troubleshooting.");
         var movement=Page("Movement",nav,pageHost,helpGroups);
+        Bool(movement,"manual_climbing","Gesture traversal (experimental)",
+            "Enables arm jumps, climbing, swimming strokes and ledge shooting in Full VR.");
         ChoiceField(movement,"crouch_mode","Crouch button",new[]{new Choice("hold","Hold"),new Choice("toggle","Toggle")},
             "Hold to crouch or press once to toggle.");
         ChoiceField(movement,"movement_direction","Movement direction",new[]{new Choice("head","Head direction"),new Choice("offhand","Offhand direction")},
@@ -249,7 +251,9 @@ sealed class Launcher : Window {
         footer=new Grid{Margin=new Thickness(0,20,0,0)};footer.ColumnDefinitions.Add(new ColumnDefinition());footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});Grid.SetRow(footer,3);canvas.Children.Add(footer);
         status.Text="Ready.";status.Foreground=muted;status.TextWrapping=TextWrapping.Wrap;status.Margin=new Thickness(0,0,16,0);status.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(status);
         var actions=new StackPanel{Orientation=Orientation.Horizontal};Grid.SetColumn(actions,1);footer.Children.Add(actions);
-        launch=Button("Start Uncharted 4",async delegate{await Run();});
+        launchLostLegacy=Button("Start The Lost Legacy",async delegate{await Run("tll");});
+        actions.Children.Add(launchLostLegacy);
+        launch=Button("Start Uncharted 4",async delegate{await Run("u4");});
         launch.Background=accent;launch.Foreground=bg;launch.FontWeight=FontWeights.SemiBold;actions.Children.Add(launch);
         Select(0);
         var mode=(ComboBox)options.First(o=>o.Key=="game_mode").Control;
@@ -425,7 +429,7 @@ sealed class Launcher : Window {
         }}catch(IOException){}catch(UnauthorizedAccessException){}
         return "";
     }
-    async Task Run(){
+    async Task Run(string title){
         if(busy)return;
         try{
             // Validate the current editor contents and retry any failed autosave before starting.
@@ -440,11 +444,11 @@ sealed class Launcher : Window {
             foreach(var pair in next)settings[pair.Key]=pair.Value;
         }catch(Exception error){status.Text=error.Message;return;}
         if(LauncherProcesses.GameRunning()){status.Text="Uncharted is running. This session will not be closed. Try again after exiting the game.";return;}
-        await RunHelper("--run",LauncherEngine.CollectionEntry((string)settings["game_directory"]));
+        await RunHelper("--run",title);
     }
     async Task RunHelper(string mode,string title="u4"){
         if(busy)return;
-        busy=true;launch.IsEnabled=false;
+        busy=true;launch.IsEnabled=launchLostLegacy.IsEnabled=false;
         string report=null;
         try{
             Directory.CreateDirectory(package.Work);
@@ -463,7 +467,7 @@ sealed class Launcher : Window {
                 status.Text=(process.ExitCode==0?"":"Launch aborted: ")+message;
             }
         }catch(Exception e){status.Text=e.Message;}
-        finally{try{if(report!=null&&File.Exists(report))File.Delete(report);}catch(IOException){}busy=false;launch.IsEnabled=true;}
+        finally{try{if(report!=null&&File.Exists(report))File.Delete(report);}catch(IOException){}busy=false;launch.IsEnabled=launchLostLegacy.IsEnabled=true;}
     }
     static void Open(string path){try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch(Exception e){MessageBox.Show(e.Message,"KHARVOX THIEF");}}
     public void Preview(string path,int page=0){
