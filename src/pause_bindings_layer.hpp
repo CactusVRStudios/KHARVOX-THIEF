@@ -17,6 +17,7 @@ public:
   if(!image.fill(quad,visible,screen,[&]{
    auto asset=cinemaAssetPath(environment);
    const auto layout=thief::alphaSettings().leftLayout;
+   if(layout==thief::AlphaSettings::LeftLayout::StandardSticks)return std::filesystem::path{};
    if(!asset.empty()&&layout!=thief::AlphaSettings::LeftLayout::Off){
     const std::wstring prefix=layout==thief::AlphaSettings::LeftLayout::Full?L"full-":L"sticks-";
     asset.replace_filename(placement==thief::ControllerGuide::Notes?L"left-hand-notes.png":prefix+asset.filename().wstring());

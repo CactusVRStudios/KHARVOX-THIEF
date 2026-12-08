@@ -18,7 +18,7 @@ inline constexpr float neckClearanceMetres=.08f+recenterLiftMetres;
 struct AlphaSettings {
  BodyVisibility bodyVisibility{BodyVisibility::FullBody};
  bool firstPerson{true},roomscale{true},blockMouse{true},controllers{true},independentAim{true},physicalMelee{},snapTurn{true},directWalking{true},menuPointer{true},armIK{true},stableUpperBody{true};
- enum class LeftLayout { Off, Full, Sticks };
+ enum class LeftLayout { Off, Full, Sticks, StandardSticks };
  LeftLayout leftLayout{LeftLayout::Off};
  bool offhandMovement{};
  bool virtualGunstock{};
@@ -36,6 +36,7 @@ inline AlphaSettings::LeftLayout leftLayoutForGame(GameBinary game,bool fullVR,s
  if(fullVR&&(game==GameBinary::ThiefsEnd||game==GameBinary::LostLegacy)){
   if(layout=="full")return AlphaSettings::LeftLayout::Full;
   if(layout=="sticks")return AlphaSettings::LeftLayout::Sticks;
+  if(layout=="standard-sticks")return AlphaSettings::LeftLayout::StandardSticks;
  }
  return AlphaSettings::LeftLayout::Off;
 }
