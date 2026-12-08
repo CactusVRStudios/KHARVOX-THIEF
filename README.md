@@ -39,7 +39,7 @@ The attic toy pistol in *A Thief’s End* uses the game’s own reload. Release 
 | --- | --- |
 | ![Default left controller bindings](assets/controller-panels/left-controller.png) | ![Default right controller bindings](assets/controller-panels/right-controller.png) |
 
-Both **Left Hand Mode** layouts put the weapon and holster on the left. Move with the right stick and turn with the left. **Full Button Swap** also swaps the face buttons. **Stick swap only** keeps the face buttons in place. Vehicles, mounted guns and lockpicking keep their usual controls. Open **Help** in the launcher for diagrams matching your selected layout.
+**Left Hand Mode** puts the weapon and holster on the left. **Keep standard sticks** keeps movement on the left stick and turning on the right, with standard face buttons. **Stick swap only** moves with the right stick and turns with the left. **Full Button Swap** also swaps the face buttons. Vehicles, mounted guns and lockpicking keep their usual controls. Open **Help** in the launcher for the controls.
 
 ## Launcher settings
 
