@@ -73,7 +73,7 @@ WORD publishControllerPromptContext(InputRoute route,const hands::Snapshot& samp
  ControllerPromptContext context{route,profiles,active,ropeContact,ledgeAction,meleeHint&&actor.valid()};
  context.scriptedGameplay=scriptedGameplay;
  context.swordDuel=swordDuel;
- context.swappedSticks=swapHands;
+ context.swappedSticks=swapHands&&alphaSettings().leftLayout!=AlphaSettings::LeftLayout::StandardSticks;
  context.swappedFaces=swapHands&&alphaSettings().leftLayout==AlphaSettings::LeftLayout::Full;
  const bool eligible=physicalMeleeHintContext(context);
  if(active&&(!previousActive||scriptedGameplay!=previousScript||swordDuel!=previousDuel||route!=lastRoute||eligible!=previousMelee||session!=sample.session||bindings!=sample.bindingsEpoch||lastActor!=actor))meleeEpoch=(meleeEpoch+1)&0x3fff;

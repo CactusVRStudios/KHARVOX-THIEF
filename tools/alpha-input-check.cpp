@@ -192,14 +192,15 @@ int main(int argc,char** argv){try{
   using Layout=AlphaSettings::LeftLayout;
   for(auto game:{GameBinary::ThiefsEnd,GameBinary::LostLegacy}){
    require(leftLayoutForGame(game,true,"off")==Layout::Off && leftLayoutForGame(game,true,"full")==Layout::Full &&
-           leftLayoutForGame(game,true,"sticks")==Layout::Sticks,"both games accept the same saved layouts");
+           leftLayoutForGame(game,true,"sticks")==Layout::Sticks &&
+           leftLayoutForGame(game,true,"standard-sticks")==Layout::StandardSticks,"both games accept the same saved layouts");
    require(leftLayoutForGame(game,false,"full")==Layout::Off && leftLayoutForGame(game,false,"sticks")==Layout::Off &&
            leftLayoutForGame(game,true,"invalid")==Layout::Off,"only Full VR accepts a valid left-hand layout");
   }
   require(leftLayoutForGame(GameBinary::Unknown,true,"full")==Layout::Off,"unknown executable");
   for(auto route:{InputRoute::Lockpick,InputRoute::Cinema,InputRoute::ScreenGame,InputRoute::Vehicle,InputRoute::Boat})
    require(!leftHandInputRoute(route,BodyContext::OnFoot),"native interaction layout");
-  for(auto layout:{Layout::Full,Layout::Sticks})for(auto profile:{hands::Profile::Touch,hands::Profile::TouchPlus,hands::Profile::TouchPro,hands::Profile::Index}){
+  for(auto layout:{Layout::Full,Layout::Sticks,Layout::StandardSticks})for(auto profile:{hands::Profile::Touch,hands::Profile::TouchPlus,hands::Profile::TouchPro,hands::Profile::Index}){
    auto raw=neutral(profile);raw.headTracked=true;raw.head.orientation.w=1;
    MotionMapper mapper;ShoulderGrabs shoulders;
    auto route=InputRoute::Combat;auto body=BodyContext::OnFoot;
@@ -209,15 +210,18 @@ int main(int argc,char** argv){try{
     if(swap)mapLeftHandInput(s,layout);
     return mapper.update(s,route,{},s.tick,route==InputRoute::Combat);
    };
-   step();raw.hands[1].stick={0,1};raw.hands[0].stick={-1,0};
+   step();
+   const unsigned moveHand=layout==Layout::StandardSticks?0u:1u;
+   raw.hands[moveHand].stick={0,1};raw.hands[1-moveHand].stick={-1,0};
    auto pad=step().pad;
-   require(pad.sThumbLY==32767&&pad.sThumbRX==-32767&&!pad.sThumbLX&&!pad.sThumbRY,"walk right, turn left");
+   require(pad.sThumbLY==32767&&pad.sThumbRX==-32767&&!pad.sThumbLX&&!pad.sThumbRY,"movement and turn match selected layout");
    raw.hands[1].stick=raw.hands[0].stick={};step();raw.hands[0].trigger=1;
    require(step().pad.bRightTrigger==255,"left shoots");raw.hands[0].trigger=0;step();
    raw.hands[layout==Layout::Full?0:1].upper=true;require(step().pad.wButtons&XINPUT_GAMEPAD_A,"layout jump");
    raw.hands[0].upper=raw.hands[1].upper=false;step();
-   raw.hands[1].stick={0,1};step();route=InputRoute::Vehicle;body=BodyContext::Vehicle;
-   require(!step().pad.sThumbRY,"held movement on vehicle entry");raw.hands[1].stick={};step();
+   raw.hands[moveHand].stick={0,1};step();route=InputRoute::Vehicle;body=BodyContext::Vehicle;
+   auto entry=step().pad;
+   require(!(moveHand?entry.sThumbRY:entry.sThumbLY),"held movement on vehicle entry");raw.hands[moveHand].stick={};step();
    raw.hands[0].stick={-.8f,0};raw.hands[1].stick={.6f,0};pad=step().pad;
    require(pad.sThumbLX<0&&pad.sThumbRX>0,"vehicle sticks");
    raw.hands[0].stick=raw.hands[1].stick={};route=InputRoute::Boat;step();

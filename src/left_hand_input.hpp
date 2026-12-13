@@ -14,7 +14,11 @@ inline void mapLeftHandInput(hands::Snapshot& sample, AlphaSettings::LeftLayout 
  if(layout==AlphaSettings::LeftLayout::Off)return;
  auto& support=sample.hands[0];auto& weapon=sample.hands[1];
  std::swap(support,weapon);
- if(layout==AlphaSettings::LeftLayout::Sticks){
+ if(layout==AlphaSettings::LeftLayout::StandardSticks){
+  std::swap(support.stick,weapon.stick);
+  std::swap(support.click,weapon.click);
+ }
+ if(layout!=AlphaSettings::LeftLayout::Full){
   std::swap(support.lower,weapon.lower);
   std::swap(support.upper,weapon.upper);
   std::swap(support.lowerActive,weapon.lowerActive);

@@ -77,15 +77,21 @@ constexpr bool freeGroundPlayerState(std::string_view state){
 constexpr bool heavyWeaponState(std::string_view state){
  return state==".?AVMoveHeavyWeapon@Player@@"||state==".?AVGunMoveHeavyWeapon@Player@@";
 }
+constexpr bool armedLedgeState(std::string_view state){
+ return state==".?AVEdgeAimNew@Player@@"||state==".?AVPeekOver@Player@@";
+}
+constexpr bool ledgeWeaponContext(std::string_view state){
+ return state==".?AVEdge@Player@@"||armedLedgeState(state);
+}
 constexpr bool combatInputState(BodyContext body,std::string_view state){
- return heavyWeaponState(state)||body==BodyContext::OnFoot||body==BodyContext::GunMove||body==BodyContext::Cover||
+ return armedLedgeState(state)||heavyWeaponState(state)||body==BodyContext::OnFoot||body==BodyContext::GunMove||body==BodyContext::Cover||
   body==BodyContext::Evade||body==BodyContext::Melee||state==".?AVCrouch@Player@@"||state==".?AVStrafeMelee@Player@@";
 }
 // Crouch has its own native state (classified GenericGameplay). Weapon
 // poses, muzzle rays and aim assistance must use the same admission rule,
 // rather than dropping the firearm while free arm IK continues to run.
 constexpr bool controllerWeaponState(BodyContext body,std::string_view state){
- return heavyWeaponState(state)||body==BodyContext::OnFoot||body==BodyContext::GunMove||body==BodyContext::Cover||state==".?AVCrouch@Player@@";
+ return armedLedgeState(state)||heavyWeaponState(state)||body==BodyContext::OnFoot||body==BodyContext::GunMove||body==BodyContext::Cover||state==".?AVCrouch@Player@@";
 }
 // Visual controller ownership is independent of the locomotion adapter.
 // Contact traversal owns the hands on the ledge/rope. Free controller IK

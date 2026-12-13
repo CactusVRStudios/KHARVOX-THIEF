@@ -29,6 +29,10 @@
 #include "boat_controls.hpp"
 #include "left_hand_input.hpp"
 #include "swim_control.hpp"
+#include "ground_arm_jump.hpp"
+#include "physical_bar_swing.hpp"
+#include "physical_rope_pull.hpp"
+#include "physical_swimming.hpp"
 #include "menu_pointer.hpp"
 #include <safetyhook.hpp>
 #include <atomic>
@@ -132,6 +136,66 @@ bool groundRopeAttached(const NativePlayerSample& p){
   readField(controller+gameRva(0x358,0x558),actual)&&actual==generation&&
   readField(p.player+0xbc,ownerGen)&&ownerGen==p.generation;
 }
+int shoulderWeaponSlot(const NativePlayerSample&,int,bool,int);
+bool applyCommunityTraversal(const NativePlayerSample& player,const SceneSample& scene,const hands::Snapshot& input,
+ XINPUT_GAMEPAD& pad,bool gameplay,bool groundRope){
+ static GroundArmJump jump;
+ static PhysicalSwimming swim;
+ static PhysicalBarSwing swing;
+ static PhysicalRopePull rope;
+ static NativeInputIdentity owner{};
+ static uint64_t session{},bindings{};
+ const auto now=GetTickCount64();
+ const bool valid=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&gameplay&&alphaSettings().firstPerson&&
+  !scene.document&&input.focused&&input.headTracked&&input.tick&&now>=input.tick&&now-input.tick<=100&&
+  input.hands[0].tracked&&input.hands[1].tracked;
+ const auto identity=playerInputIdentity(player,firstPersonRecenterSerial());
+ if(!valid||identity!=owner||session!=input.session||bindings!=input.bindingsEpoch){
+  jump.clear();swim.clear();swing.clear();rope.clear();
+  owner=identity;session=input.session;bindings=input.bindingsEpoch;
+ }
+ if(!valid)return false;
+ const unsigned main=weaponHand(player.body),off=1-main;
+ const auto grip=[&](unsigned i){
+  const auto& hand=input.hands[i];
+  return hand.profile==hands::Profile::Index?hand.squeezeForce>.20f:hand.squeeze>.55f;
+ };
+ const std::array<bool,2> held{grip(0),grip(1)};
+ const auto& left=input.hands[0].grip.position;const auto& right=input.hands[1].grip.position;
+ const auto head=input.head.orientation;
+ const auto face=circlevr::rotate(circlevr::Quat{head.x,head.y,head.z,head.w},{0,0,-1});
+ const std::array<float,2> forward{face.x*left.x+face.z*left.z,face.x*right.x+face.z*right.z};
+ const bool moving=std::hypot(float(pad.sThumbLX),float(pad.sThumbLY))>7000.f;
+ if(ledgeWeaponContext(player.state)&&shoulderWeaponSlot(player,0,false,0)==0){
+  const auto aim=input.hands[off].trigger,fire=input.hands[main].trigger;
+  if(std::isfinite(aim)&&aim>.40f)pad.bLeftTrigger=255;
+  if(std::isfinite(fire)&&fire>.25f)pad.bRightTrigger=static_cast<BYTE>(std::clamp(fire,0.f,1.f)*255.f);
+  if((std::isfinite(aim)&&aim>.40f)||(std::isfinite(fire)&&fire>.25f))return true;
+ }
+ if(player.body==BodyContext::OnFoot||player.body==BodyContext::Sliding){
+  if(!held[0]&&!held[1]&&input.hands[0].trigger<.22f&&input.hands[1].trigger<.22f){
+   if(jump.update(input.tick,{left.y,right.y},true,moving||player.body==BodyContext::Sliding))pad.wButtons|=XINPUT_GAMEPAD_A;
+  }else jump.clear();
+ }else jump.clear();
+ if(player.body==BodyContext::Swimming){
+  const bool reach=held[0]&&held[1]&&strstr(scene.name,"SurfaceSwim");
+  const auto motion=swim.update(input.tick,{{{left.x,left.y,left.z},{right.x,right.y,right.z}}},reach);
+  if(!moving&&motion==PhysicalSwimming::Motion::Forward)pad.sThumbLY=28000;
+  if(reach&&motion==PhysicalSwimming::Motion::ReachForExit&&!(pad.wButtons&XINPUT_GAMEPAD_B)){
+   if(!moving)pad.sThumbLY=32767;
+   pad.wButtons|=XINPUT_GAMEPAD_A;
+  }
+ }else swim.clear();
+ if(!strcmp(player.state,".?AVOverHeadSwing@Player@@")){
+  const auto action=swing.update(input.tick,(forward[0]+forward[1])*.5f,held[0]||held[1],!held[0]&&!held[1]);
+  if(!moving&&action.axis>0)pad.sThumbLY=SHORT(action.axis*32767.f);
+  if(action.jump)pad.wButtons|=XINPUT_GAMEPAD_A;
+  return true;
+ }else swing.clear();
+ if(groundRope){if(rope.update(input.tick,forward,held)&&!moving)pad.sThumbLY=-30200;}
+ else rope.clear();
+ return firstPersonManualClimb(player,input,pad);
+}
 int selectedWeaponSlot(const NativePlayerSample& p){
  uintptr_t vt{};int slot=-1;
  const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -139,13 +203,14 @@ int selectedWeaponSlot(const NativePlayerSample& p){
  if(slot==-2&&!readField(p.weapon+0x124,slot))return -1;
  return slot==0||slot==1?slot:controllerWeaponSlot(p,activeControllerWeapon(p));
 }
-int shoulderWeaponSlot(const NativePlayerSample& p,int current,bool firearm){
+int shoulderWeaponSlot(const NativePlayerSample& p,int current,bool firearm,int requested=-1){
  // Same generation-qualified native inventory as the firearm adapter. Do not
  // make shoulder drawing depend on owning a particular pistol/rifle class.
  const auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));uintptr_t vt{},owner{};
  if(!p.weapon||!readField(p.weapon,vt)||vt!=base+gameRva(0x28fa708,0x2a47f90)||!readField(p.weapon+0x108,owner)||owner!=p.player)return -1;
- const int preferred=!firearm&&current>=0?current:(current==0?1:0);
+ const int preferred=requested>=0?requested:!firearm&&current>=0?current:(current==0?1:0);
  for(int slot:{preferred,1-preferred}){
+  if(requested>=0&&slot!=requested)break;
   uintptr_t node{},object{},type{};uint32_t generation{},actual{};
   if(readField(p.weapon+0x148+16*slot,node)&&node&&readField(p.weapon+0x150+16*slot,generation)&&generation&&
      readField(node+8,object)&&object&&readField(object,type)&&inventoryWeaponClass(base,type,lostLegacy())&&
@@ -153,7 +218,7 @@ int shoulderWeaponSlot(const NativePlayerSample& p,int current,bool firearm){
  }
  return -1;
 }
-void queueWeaponChoice(const NativePlayerSample& player,const hands::Snapshot& sample,bool gameplay,bool nextWeapon,bool fromShoulder,uint64_t now){
+void queueWeaponChoice(const NativePlayerSample& player,const hands::Snapshot& sample,bool gameplay,bool nextWeapon,bool fromShoulder,uint64_t now,bool hip){
  std::lock_guard lock(weaponCycleMutex);
  if(!gameplay||!sample.focused||!sample.tick||now<sample.tick||now-sample.tick>100||!sample.hands[1].tracked){weaponCycle={};return;}
  if(!weaponCycle.owner.matches(player.handle,player.generation)||weaponCycle.session!=sample.session||weaponCycle.epoch!=sample.bindingsEpoch)weaponCycle={};
@@ -163,10 +228,12 @@ void queueWeaponChoice(const NativePlayerSample& player,const hands::Snapshot& s
   // step would. Native inventory checks still decide whether it is available.
   const int from=weaponCycle.pending&&!weaponCycle.delivery.holstering()?weaponCycle.target:slot;
   const auto loadout=controllerWeaponStartup(player);
-  const auto action=fromShoulder?shoulderWeaponAction(loadout):ShoulderWeaponAction::Draw;
+  const int requested=fromShoulder?(hip?0:1):-1;
+  auto action=fromShoulder?shoulderWeaponAction(loadout):ShoulderWeaponAction::Draw;
+  if(action==ShoulderWeaponAction::Holster&&slot>=0&&slot!=requested)action=ShoulderWeaponAction::Draw;
   const bool holster=action==ShoulderWeaponAction::Holster;
   const int target=action==ShoulderWeaponAction::Draw?shoulderWeaponSlot(player,fromShoulder?slot:from,
-   !fromShoulder&&(loadout.equipped()||weaponCycle.pending)):-1;
+   !fromShoulder&&(loadout.equipped()||weaponCycle.pending),requested):-1;
   if((holster&&shoulderHolsterReady)||target>=0){
    weaponCycle={playerIdentity(player),sample.session,sample.bindingsEpoch,now,target,true,false,fromShoulder};
    if(holster)weaponCycle.delivery.holsterWeapon=loadout.weapon;
@@ -188,7 +255,7 @@ bool requestWeaponChoice(uintptr_t input,int target){
  if(!player.player||!request.owner.matches(player.handle,player.generation)||input!=player.player+0x3740)return false;
  // Fast stick requests are delivered once by the owned simulation update.
  // Never also feed the same press into the ordinary animation action query.
- if(!request.shoulder&&fastWeaponSwitchEligible(player))return false;
+ if((!request.shoulder||request.target==1||selectedWeaponSlot(player)==1)&&fastWeaponSwitchEligible(player))return false;
  const int current=selectedWeaponSlot(player);
  const auto loadout=controllerWeaponStartup(player);
  {std::lock_guard lock(weaponCycleMutex);if(weaponCycle.owner!=request.owner||weaponCycle.target!=request.target||weaponCycle.tick!=request.tick||!weaponCycle.pending)return false;
@@ -645,13 +712,13 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   const bool shoulderContext=route==InputRoute::Combat&&!groundRope&&!nativeHands&&shoulderGrabContext(actor.state);
   const bool weaponGestures=shoulderContext&&nativeWeaponDrawReady&&shoulderHolsterReady;
   const auto shoulder=shoulders.update(sample,mapped,playerInputIdentity(actor,firstPersonRecenterSerial()),
-   shoulderContext&&(firearm||weaponGestures),now,alphaSettings().manualReload,swapHands);
+   shoulderContext&&(firearm||weaponGestures),now,alphaSettings().manualReload,swapHands,true);
   if(weaponGestures&&shoulder.consumed[1]){
    mapper.consumeGripInteraction();
    if(!mapped.contextInteract)xr.wButtons&=~XINPUT_GAMEPAD_Y;
   }
   if(weaponGestures&&(shoulder.pressed&2u))hands::requestHaptic(weaponHand(),.3f,35);
-  queueWeaponChoice(actor,sample,weaponGestures,mapped.nextWeapon,(shoulder.pressed&2u)!=0,now);
+  queueWeaponChoice(actor,sample,weaponGestures,mapped.nextWeapon,(shoulder.pressed&2u)!=0,now,shoulder.hip);
  const auto& cockingRight=sample.hands[1];
  const bool physicalRightGrip=cockingRight.profile==hands::Profile::Index?cockingRight.squeezeForce>=options.indexForce*.65f:cockingRight.squeeze>=options.gripPress*.65f;
  const bool shoulderDrawHeld=cockingShoulder.update(playerInputIdentity(actor,firstPersonRecenterSerial()),sample.session,sample.bindingsEpoch,
@@ -745,6 +812,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   {std::lock_guard lock(boatInputMutex);
    boatInput=driving?BoatInput{actor.handle,actor.generation,now,sample.session,sample.bindingsEpoch,out.bRightTrigger/255.f,out.bLeftTrigger/255.f}:BoatInput{};
   }
+  applyCommunityTraversal(actor,scene,physical,out,vr&&mapped.valid,groundRope);
   publishSwimButtons(actor,sample,out,vr&&mapped.valid);
   if(route==InputRoute::Lockpick){
    static NativeObjectIdentity reportedLock{};
@@ -834,7 +902,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  if(wheelActionHeld)xr.wButtons|=XINPUT_GAMEPAD_X;
  if(wheel){xr.sThumbLY=0;xr.wButtons&=~XINPUT_GAMEPAD_RIGHT_THUMB;}
  const auto shoulder=shoulders.update(sample,mapped,playerInputIdentity(player,firstPersonRecenterSerial()),
-  gameplay&&firstPersonActive()&&!nativeHands&&!groundRope&&shoulderGrabContext(player.state),now,alphaSettings().manualReload,swapHands);
+  gameplay&&firstPersonActive()&&!nativeHands&&!groundRope&&shoulderGrabContext(player.state),now,alphaSettings().manualReload,swapHands,true);
  if(shoulder.consumed[1]){
   mapper.consumeGripInteraction();
   if(!mapped.contextInteract)xr.wButtons&=~XINPUT_GAMEPAD_Y;
@@ -875,7 +943,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   gameplay&&!scene.document&&valid&&combat&&sample.focused&&sample.tick&&now>=sample.tick&&now-sample.tick<=100,
   mapped.handsReady[1],sample.hands[0].click,sample.hands[1].click,now);
  if(grenadeControlReady()?grenadeHeld:(click.grenade&&combat))xr.wButtons|=XINPUT_GAMEPAD_RIGHT_SHOULDER;
- queueWeaponChoice(player,sample,gameplay,mapped.nextWeapon,(shoulder.pressed&2u)!=0,now);
+ queueWeaponChoice(player,sample,gameplay,mapped.nextWeapon,(shoulder.pressed&2u)!=0,now,shoulder.hip);
  const bool supportAim=combat&&firearm&&twoHandAim(player,physical);
  if(combat){
   // With a firearm only acquired support requests aim. Empty hands retain
@@ -947,7 +1015,6 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
  WeaponRopeInput::filter(out,ropeBlocked);
  out.bLeftTrigger=cocking.leftTrigger(out.bLeftTrigger,supportAim?xr.bLeftTrigger:0);
  if(gameplay&&(cocking.suppressFire||manualCockingNeedsChamber(player)))out.bRightTrigger=0;
- publishSwimButtons(player,sample,out,gameplay&&valid);
  {std::lock_guard lock(boatInputMutex);
   boatInput=driving?BoatInput{player.handle,player.generation,now,sample.session,sample.bindingsEpoch,out.bRightTrigger/255.f,out.bLeftTrigger/255.f}:BoatInput{};
  }
@@ -977,7 +1044,9 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   logf("ALPHA ground rope pull context=%d held=%d grips=%d/%d stick=(%.3f %.3f) nativeLB=%d state=%s; native attachment, no synthetic jump",
    groundRope,mapped.ropePull,mapped.grips[0],mapped.grips[1],out.sThumbLX/32767.f,out.sThumbLY/32767.f,bool(out.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER),player.state);
  }
- if(gameplay&&valid&&firstPersonPullUpButton(player))out.wButtons|=XINPUT_GAMEPAD_A;
+ const bool manualClimb=applyCommunityTraversal(player,scene,physical,out,gameplay&&valid,groundRope);
+ publishSwimButtons(player,sample,out,gameplay&&valid);
+ if(!manualClimb&&gameplay&&valid&&firstPersonPullUpButton(player))out.wButtons|=XINPUT_GAMEPAD_A;
  static bool previousFocusDown{};static unsigned focusReports{};
  if(mapped.focusDown!=previousFocusDown&&focusReports<48){++focusReports;
   logf("ALPHA focus stick down held=%d nativeL3=%d route=%u state=%s; C/look/mark, journal remains left click",
@@ -1024,6 +1093,13 @@ void aimRay(safetyhook::Context& c){
  static std::atomic<uint64_t> count{};if(++count==1)logf("ALPHA controller locator reticle uses native tracked barrel; origin and direction coherent");
 }
 }
+NativeObjectIdentity holsteringWeaponForPlayer(const NativePlayerSample& p){
+ std::lock_guard lock(weaponCycleMutex);
+ const auto now=GetTickCount64();
+ if(!weaponCycle.pending||!weaponCycle.owner.matches(p.handle,p.generation)||
+    now<weaponCycle.tick||now-weaponCycle.tick>1800)return {};
+ return weaponCycle.delivery.holsterWeapon;
+}
 bool processControllerWeaponChoice(const NativePlayerSample& p){
  // Native Draw may drain its action queue by calling WeaponControl::Update
  // recursively. Original code must still run, but never issue another mod
@@ -1034,7 +1110,7 @@ bool processControllerWeaponChoice(const NativePlayerSample& p){
  WeaponCycleRequest request;{std::lock_guard lock(weaponCycleMutex);request=weaponCycle;}
  if(!request.pending||!request.owner.matches(p.handle,p.generation))return false;
  const bool holster=request.delivery.holstering();
- const bool fast=!holster&&!request.shoulder&&fastWeaponSwitchEligible(p);
+ const bool fast=!holster&&(!request.shoulder||request.target==1||selectedWeaponSlot(p)==1)&&fastWeaponSwitchEligible(p);
  if(holster?!shoulderHolsterReady:(!nativeWeaponDrawReady||(!lostLegacy()&&!fast&&!freeCoverCrouchOwned(p))))return false;
  // Holstering is delivered by the owned controller update in standing,
  // aiming, cover and crouch alike. Never carry it into contact traversal.
