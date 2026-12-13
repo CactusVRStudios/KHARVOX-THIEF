@@ -20,7 +20,7 @@ struct AlphaSettings {
  bool firstPerson{true},roomscale{true},blockMouse{true},controllers{true},independentAim{true},physicalMelee{},snapTurn{true},directWalking{true},menuPointer{true},armIK{true},stableUpperBody{true};
  enum class LeftLayout { Off, Full, Sticks, StandardSticks };
  LeftLayout leftLayout{LeftLayout::Off};
- bool offhandMovement{};
+ bool offhandMovement{},gestureTraversal{};
  bool virtualGunstock{};
  bool manualReload{};
  bool fastWeaponSwitch{true};
@@ -49,6 +49,7 @@ inline const AlphaSettings& alphaSettings(){static const AlphaSettings s=[] {
  s.armIK=alphaFlag("THIEF_ARM_IK",true);
  s.stableUpperBody=alphaFlag("THIEF_STABLE_UPPER_BODY",true);
  s.directWalkSpeed=alphaNumber("THIEF_DIRECT_WALK_SPEED",4,.5f,6);
+ s.gestureTraversal=s.firstPerson&&s.controllers&&!cinemaGame()&&!alphaFlatTestEnabled()&&alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false);
  s.offhandMovement=alphaFlag("THIEF_OFFHAND_MOVEMENT",false);
  s.virtualGunstock=alphaFlag("THIEF_VIRTUAL_GUNSTOCK",false);
  char layout[24]{};GetEnvironmentVariableA("THIEF_LEFT_HAND_MODE",layout,sizeof(layout));

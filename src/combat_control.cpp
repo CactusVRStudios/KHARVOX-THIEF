@@ -32,7 +32,7 @@ bool combatOwner(uintptr_t controller,NativePlayerSample& player){
  const auto scene=observeScene();if(scene.kind!=NativeScene::GameplayCandidate)return false;
  player=observeNativePlayer(scene.manager);
  if(!controllerWeaponState(player.body,player.state)){
-  if(!alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)||!ledgeWeaponContext(player.state)||
+  if(!alphaSettings().gestureTraversal||!ledgeWeaponContext(player.state)||
      controllerWeaponSlot(player,activeControllerWeapon(player))!=0)return false;
  }
  return player.player&&pointer(controller+0x108)==player.player;
@@ -201,7 +201,7 @@ void crouchFire(safetyhook::Context& c){
  if(pointer(c.rdi)!=image()+gameRva(0x28d5e68,0x2a23568)||!readField(c.rdi+0x1b8,accepted)||
     !readField(c.rdi+0x1e0,queued))return;
  NativePlayerSample p;if(!combatOwner(c.rdi,p)||p.fire!=c.rdi)return;
- const bool hanging=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&!strcmp(p.state,".?AVEdge@Player@@");
+ const bool hanging=alphaSettings().gestureTraversal&&!strcmp(p.state,".?AVEdge@Player@@");
  if(!hanging&&!freeCoverCrouchOwned(p))return;
  const auto input=hands::latest();const auto now=GetTickCount64();
  if(!input.focused||!input.tick||now<input.tick||now-input.tick>100||!input.hands[weaponHand(p.body)].tracked)return;
@@ -639,7 +639,7 @@ uint64_t lastLegacyShotTick(){return observedShotTick.load(std::memory_order_rel
 bool nativeControllerMuzzle(circlevr::Pose& out,uintptr_t expected){
  if(!alphaSettings().independentAim||alphaFlatTestEnabled()||!(lostLegacy()?lostLegacyFirstPersonActive():firstPersonActive()))return false;
  const auto p=observeNativePlayer();
- const bool ledge=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state);
+ const bool ledge=alphaSettings().gestureTraversal&&ledgeWeaponContext(p.state);
  if(!ledge&&!controllerWeaponState(p.body,p.state))return false;
  circlevr::Pose tracking;if(!(lostLegacy()?lostLegacyHand(p,weaponHand(p.body),true,tracking):firstPersonHand(weaponHand(),true,tracking)))return false;
  const auto weapon=activeControllerWeapon(p);if(!weapon||(expected&&expected!=weapon))return false;
@@ -750,6 +750,7 @@ void installCombatControl(){
    if(handSites)for(const auto& s:sites){
     auto* h=new safetyhook::MidHook(safetyhook::create_mid(reinterpret_cast<void*>(image()+s.rva),s.callback));
     if(s.rva==0x10ac270)handSetterReady=bool(*h);
+    if(s.rva==0x1ed0580)locatorSetterReady=bool(*h);
    }
    const auto update=image()+0x10ad410;
    const unsigned char prologue[]{0x4c,0x8b,0xdc,0x55,0x49,0x8d,0xab,0x68,0xf8,0xff,0xff};
@@ -769,9 +770,19 @@ void installCombatControl(){
     if(!p.weapon||ctx.rcx!=p.weapon||pointer(p.weapon+0x108)!=p.player||!controllerWeaponState(p.body,p.state))return;
     if(processControllerWeaponChoice(p))return;
     const auto held=activeControllerWeapon(p);
-    if(held&&handSetterReady&&repairWeaponHand(controllerWeaponStartup(p),weaponAttachment(p,held))){
-     reinterpret_cast<void(*)(uintptr_t,unsigned)>(image()+0x10ac270)(p.weapon,weaponHand(p.body));
-     return;
+    if(held&&handSetterReady){
+     const auto startup=controllerWeaponStartup(p);
+     const auto locator=weaponAttachment(p,held);
+     const bool leftPistol=startup.equipped()&&startup.desiredSide==0&&controllerWeaponSlot(p,held)==0&&
+      (startup.mode==4||(startup.mode==2&&startup.side==0))&&!nativeHandAction(p)&&
+      holsteringWeaponForPlayer(p)!=startup.weapon;
+     const bool restore=repairWeaponHand(startup,locator)||(leftPistol&&startup.side!=0);
+     if(restore)reinterpret_cast<void(*)(uintptr_t,unsigned)>(image()+0x10ac270)(p.weapon,weaponHand(p.body));
+     if(leftPistol&&locatorSetterReady&&activeControllerWeapon(p)==held&&
+        controllerWeaponStartup(p).weapon==startup.weapon&&weaponAttachment(p,held)!=handLocator(0)){
+      reinterpret_cast<void(*)(uintptr_t,unsigned)>(image()+0x1ed0580)(held,handLocator(0));
+     }
+     if(restore)return;
     }
     if(processManualReload(p))return;
     processManualCocking(p);

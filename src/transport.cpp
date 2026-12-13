@@ -64,6 +64,8 @@ static D3D12_RESOURCE_BARRIER barrier(ID3D12Resource* r,D3D12_RESOURCE_STATES fr
 #include "present_readback.hpp"
 #include "performance_overlay.hpp"
 #include "game_hud_layer.hpp"
+#include "community_motion.hpp"
+#include "community_cinema.hpp"
 #include "struggle_prompt_layer.hpp"
 #include "pause_bindings_layer.hpp"
 static std::atomic<DXGI_COLOR_SPACE_TYPE> gameColorSpace{DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709};
@@ -294,11 +296,14 @@ void Transport::run() {
   if(timeConversion)xr.get(instance,"xrConvertTimeToWin32PerformanceCounterKHR",reinterpret_cast<PFN_xrVoidFunction*>(&displayToQpc));
   const bool externalFrameLoop=thief::loadedOfxrBridge();
   PFN_xrGetInstanceProperties instanceProperties{};
-  bool runtimePacesCompletedFrames=externalFrameLoop;
+  bool runtimePacesCompletedFrames=externalFrameLoop,pimaxRuntime=false;
+  thief::deliberateArmJump=false;
   if(XR_SUCCEEDED(xr.get(instance,"xrGetInstanceProperties",reinterpret_cast<PFN_xrVoidFunction*>(&instanceProperties)))&&instanceProperties){
    XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES};
    if(XR_SUCCEEDED(instanceProperties(instance,&properties))){
     logf("XR active runtime=%s version=%llu",properties.runtimeName,properties.runtimeVersion);
+    pimaxRuntime=std::strstr(properties.runtimeName,"Pimax")!=nullptr;
+    thief::deliberateArmJump=pimaxRuntime||std::strstr(properties.runtimeName,"VirtualDesktop")||std::strstr(properties.runtimeName,"Virtual Desktop");
     runtimePacesCompletedFrames=thief::xrRuntimePacesCompletedFrames(properties.runtimeName,externalFrameLoop);
    }
   }
@@ -549,6 +554,7 @@ void Transport::run() {
    // images during a producer gap on OFXR, with their ORIGINAL render poses.
    // No GPU recopy/release, new pair serial or fabricated fresh/FG sample.
    // Never retain a prior level/menu/recenter epoch into a new route.
+   bool heldLegacyCinema=false;
    const bool legacyCinemaGap=thief::lostLegacy()&&routeScene.kind==thief::NativeScene::Cutscene;
    if((externalFrameLoop||independentCinema||nativeRealPacing||legacyCinemaGap)&&!pair&&!wantsCinema&&trackingActive&&fs.shouldRender){
     auto retained=stereoPresenter->retainedPair();
@@ -558,7 +564,9 @@ void Transport::run() {
     if(retained&&(retainLegacyCinema||((externalFrameLoop||independentCinema||nativeRealPacing)&&
        (externalFrameLoop||retained->eyes[0].rig.cinema||
        thief::xrRetainRealPair(externalFrameLoop,thief::frameGenerationRequested(),retained->generated,true,true))))&&
-       retained->eyes[0].rig.epoch==thief::stereoRig().epoch&&thief::stereoRigMatches(retained->eyes[0].rig,routeScene))pair=std::move(retained);
+       retained->eyes[0].rig.epoch==thief::stereoRig().epoch&&thief::stereoRigMatches(retained->eyes[0].rig,routeScene)){
+     pair=std::move(retained);heldLegacyCinema=retainLegacyCinema;
+    }
    }
    loopMarks[3]=thief::performanceTick();
    const auto freshWaitMs=GetTickCount64()-freshWaitStart;
@@ -597,7 +605,7 @@ void Transport::run() {
    loopMarks[4]=thief::performanceTick();
    stall.phase("stereo-copy");
    const auto cinemaHud=pair&&pair->eyes[0].rig.cinema?thief::completedGameHud():nullptr;
-   const bool pairReady=pair&&stereoPresenter->present(pair,cinemaHud,cinemaRoom.get());
+   const bool pairReady=pair&&stereoPresenter->present(pair,cinemaHud,cinemaRoom.get(),pimaxRuntime);
    const bool stereoCinema=pairReady&&pair->eyes[0].rig.cinema;
    const bool projection=pairReady&&!stereoCinema;
    loopMarks[5]=thief::performanceTick();
@@ -667,9 +675,17 @@ void Transport::run() {
     frameLayers[baseLayerCount++]=cinemaRoom->render(eyeViews,screen,nullptr,dt,!showCinema&&!stereoCinema);
    }else roomPreviousTime=0;
    if(roomVisible!=roomWasVisible){roomWasVisible=roomVisible;logf("3D Room visible=%d; environment-only gain, cinema quad unchanged",roomVisible);}
+   thief::communityCinema::Film film;
    const auto environmentLayers=baseLayerCount;
    if(projection)frameLayers[baseLayerCount++]=stereoPresenter->layer();
-   else if(stereoCinema&&anchored)baseLayerCount+=stereoPresenter->cinemaLayers(screen,cinemaWidth,frameLayers+baseLayerCount);
+   else if(stereoCinema&&anchored){
+    auto layers=frameLayers+baseLayerCount;
+    const auto count=stereoPresenter->cinemaLayers(screen,cinemaWidth,layers);
+    if(pimaxRuntime&&count==2&&anchorTracking&&XR_SUCCEEDED(located)&&eyeCount==2&&
+       (viewState.viewStateFlags&eyeMask)==eyeMask&&film.prepare(layers,eyeViews))
+     frameLayers[baseLayerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&film.layer);
+    else baseLayerCount+=count;
+   }
    else if(showCinema)frameLayers[baseLayerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
    const bool gameImageSubmitted=baseLayerCount>environmentLayers;
    XrCompositionLayerQuad startupQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};bool showingLoading=false;
@@ -694,7 +710,7 @@ void Transport::run() {
    // In visible gameplay, keep the existing no-repeat/no-black-filler behavior:
    // a missing fresh base image is discarded by the next Begin, not submitted.
    const bool retainedReal=nativeRealPacing&&pairReady&&!pair->generated&&!freshImage;
-   const auto submission=thief::xrFrameSubmissionPlan(visible,fs.shouldRender!=0,freshImage,baseLayerCount,layerCount,externalFrameLoop,roomVisible||showingLoading||retainedReal);
+   const auto submission=thief::xrFrameSubmissionPlan(visible,fs.shouldRender!=0,freshImage,baseLayerCount,layerCount,externalFrameLoop,roomVisible||showingLoading||retainedReal||(heldLegacyCinema&&stereoCinema&&anchored));
    const bool endFrame=submission.endFrame;layerCount=submission.layerCount;
    XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};end.displayTime=fs.predictedDisplayTime;end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;end.layerCount=layerCount;end.layers=layerCount?frameLayers:nullptr;
    loopMarks[6]=thief::performanceTick();

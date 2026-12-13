@@ -281,7 +281,8 @@ void update(safetyhook::Context& c){
   if(now>=due&&next.compare_exchange_strong(due,now+2000))logf("ALPHA duel native saber animation owner=%p generation=%u",(void*)p.handle,p.generation);
   return;
  }
- if(!(alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state))&&
+ const bool driving=alphaSettings().gestureTraversal&&!strcmp(p.state,".?AVDrive@Player@@");
+ if(!driving&&!(alphaSettings().gestureTraversal&&ledgeWeaponContext(p.state))&&
     !trackedFirstPersonArms(p.body,p.state)){
   static std::atomic<uint64_t> next{};const auto now=GetTickCount64();auto due=next.load();
   if(now>=due&&next.compare_exchange_strong(due,now+2000))logf("ALPHA native contact arms state=%s body=%s; controller IK bypassed, native holds retained",p.state,bodyContextName(p.body));
@@ -302,9 +303,9 @@ void update(safetyhook::Context& c){
  NativeScratchScope scratch;
  if(!scratch.ready()){static std::atomic<unsigned> count{};if(count++<4)logf("ALPHA arm IK skipped: native scratch allocator unavailable");return;}
  const bool validChains[]{chainValid(chains[0],p.player,names,count,0),chainValid(chains[1],p.player,names,count,1)};
- if(phone){
-  // Only solve the wrists. The native animation attaches the phone or map
-  // and poses the fingers. A remembered gun binding would rotate the prop.
+ if(phone||driving){
+  // Solve free wrists only. The native animation owns the phone, map
+  // and hands gripping the wheel. Do not reuse a previous prop binding.
   for(unsigned h=0;h<2;++h)if(tracked[h]&&validChains[h])
    applied[h]=driveArm(chains[h],controllerWrist(h,targets[h],nullptr),residual[h],reach[h],nullptr);
   static std::atomic<uint64_t> nextReport{};const auto now=GetTickCount64();auto due=nextReport.load();

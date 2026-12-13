@@ -4,6 +4,14 @@
 
 An OpenXR VR mod for **UNCHARTED: Legacy of Thieves Collection** on Windows. Play **A Thief’s End** and **The Lost Legacy** with stereoscopic rendering, headset tracking and motion controllers, or use **3D Cinema Game** to play on a virtual 3D screen.
 
+## Local 1.5 test release
+
+This branch integrates [Shaak4’s community VR controls](https://github.com/Shaak4/KHARVOX-THIEF) for both campaigns. Choose **Full VR → Movement → Free Climb (experimental)** to try hand traversal, jumping, bar swings, rope climbing, swimming, driving and tall-grass handling. This is off by default. Ledges, collisions and animation still come from the game.
+
+[Climbing guide](assets/guides/climbing-en.png) · [Driving and controls](assets/guides/driving-combat-en.png) · [Escalada](assets/guides/climbing-es.png) · [Conducción y controles](assets/guides/driving-combat-es.png) · [Integration notes](docs/community-vr-1.4.md)
+
+For a rollback, finish the game session and open the original 1.4 launcher. The 1.5 launcher reads the previous settings on first use and saves its own changes in `settings-community-1.5.json`. Both versions share session recovery.
+
 ## Features
 
 - Fully playable first-person VR mode
@@ -23,7 +31,7 @@ You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection**.
 
 1. Install the PC game and connect your headset.
 2. Extract the release ZIP to a writable folder, open `KHARVOX-THIEF`, and run `ThiefLauncher.exe`.
-3. Pick your VR game options and hit the **Start** button within the launcher.
+3. Choose your VR settings and click **Start Uncharted 4** or **Start The Lost Legacy**.
 
 **Do not start the game in Steam first!** The launcher will load it for you.
 
@@ -31,7 +39,7 @@ You need a legally obtained copy of **UNCHARTED: Legacy of Thieves Collection**.
 
 ## Controller bindings
 
-With the default layout, move with the **left stick** and turn with the **right stick**. Pull the weapon-hand trigger to fire. Squeeze the grip at your weapon-side shoulder to draw or holster. With **Manual reload** enabled, take ammo from the opposite shoulder and bring it to the weapon.
+With the default layout, move with the **left stick** and turn with the **right stick**. Pull the weapon-hand trigger to fire. Grip across your torso for a sidearm or behind your weapon-side shoulder for a long gun. Repeat the same gesture to holster. With **Manual reload** enabled, take ammo from the opposite shoulder and bring it to the weapon.
 
 The attic toy pistol in *A Thief’s End* uses the game’s own reload. Release the trigger, then squeeze and release the grip on your weapon hand away from your shoulder.
 
@@ -39,7 +47,7 @@ The attic toy pistol in *A Thief’s End* uses the game’s own reload. Release 
 | --- | --- |
 | ![Default left controller bindings](assets/controller-panels/left-controller.png) | ![Default right controller bindings](assets/controller-panels/right-controller.png) |
 
-**Left Hand Mode** puts the weapon and holster on the left. **Keep standard sticks** keeps movement on the left stick and turning on the right, with standard face buttons. **Stick swap only** moves with the right stick and turns with the left. **Full Button Swap** also swaps the face buttons. Vehicles, mounted guns and lockpicking keep their usual controls. Open **Help** in the launcher for the controls.
+**Left Hand Mode** uses the left hand, the right hip for a sidearm and the left shoulder for a long gun. **Keep standard sticks** keeps movement on the left stick and turning on the right, with standard face buttons. **Stick swap only** moves with the right stick and turns with the left. **Full Button Swap** also swaps the face buttons. Vehicles, mounted guns and lockpicking keep their usual controls. Open **Help** in the launcher for the controls.
 
 ## Launcher settings
 

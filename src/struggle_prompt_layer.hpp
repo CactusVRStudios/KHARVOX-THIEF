@@ -3,6 +3,7 @@
 // Copyright (c) 2026 KHARVOX CIRCLE contributors, EternalVR contributors,
 // Cactus. MIT: licenses/CIRCLE-MIT.txt. Level placement follows the game HUD.
 #include "struggle_prompt.hpp"
+#include "community_motion.hpp"
 #include "controller_prompts.hpp"
 #include "hud/hud_projection.hpp"
 
@@ -18,6 +19,19 @@ template<class Api> class StrugglePromptLayer {
  const char* shownText{};const char* pendingText{};
  bool fail(const char* why){failed=true;logf("VR struggle prompt layer disabled: %s",why);return false;}
  std::vector<unsigned char> pixels(const char* text){
+  if(!strcmp(text,"wheel")){
+   std::vector<unsigned char> rgba(pitch*height,0);
+   for(unsigned y=0;y<96;++y)for(unsigned x=0;x<96;++x){
+    const float dx=float(x)-47.5f,dy=float(y)-47.5f,r=std::hypot(dx,dy);
+    const bool index=std::abs(dx)<3&&dy<-31&&dy>-46;
+    const bool rim=r>36&&r<41;
+    const bool spoke=r<38&&(std::abs(dy)<2.5f||(dy>0&&std::abs(dx)<2.5f));
+    if(!rim&&!index&&!spoke&&r>8)continue;
+    auto* p=rgba.data()+(size_t(y)*width+x)*4;
+    p[0]=p[1]=p[2]=index?255:205;p[3]=index?255:210;
+   }
+   return rgba;
+  }
   if(!strcmp(text,"portrait finder")){
    std::vector<unsigned char> rgba(pitch*height,0);
    for(unsigned y=8;y<88;++y)for(unsigned x=8;x<88;++x){
@@ -76,8 +90,10 @@ public:
   if(!projection||!hands.focused||!hands.tick||now<hands.tick||now-hands.tick>100){
    previousTime=0;return false;
   }
-  const char* text=portrait?"portrait finder":nullptr;
-  if(!portrait){
+  const auto motion=thief::motionFrame(hands,now);
+  const bool wheel=!portrait&&motion.indicator()&&hands.hands[0].tracked&&hands.hands[1].tracked;
+  const char* text=portrait?"portrait finder":wheel?"wheel":nullptr;
+  if(!portrait&&!wheel){
    const bool right=thief::alphaSettings().leftLayout==thief::AlphaSettings::LeftLayout::Full;
    text=thief::nativeStrugglePromptActive(now)?thief::strugglePromptText(hands.hands[right?1:0].profile,right):thief::currentPhysicalMeleeHint(now);
    if(!text){previousTime=0;return false;}
@@ -103,6 +119,17 @@ public:
    }
   }
   if(!ready||strcmp(shownText,text))return false;
+  if(wheel){
+   previousTime=0;
+   quad={XR_TYPE_COMPOSITION_LAYER_QUAD};quad.space=local;quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
+   quad.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT|XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+   quad.subImage.swapchain=swap;quad.subImage.imageRect.extent={96,96};quad.size={.10f,.10f};
+   const circlevr::Quat q{head.orientation.x,head.orientation.y,head.orientation.z,head.orientation.w};
+   const auto offset=circlevr::rotate(q,{0,-.37f,-.78f});
+   const auto rotation=q*circlevr::Quat::fromAxisAngle({0,0,1},motion.tilt);
+   quad.pose={{rotation.x,rotation.y,rotation.z,rotation.w},{head.position.x+offset.x,head.position.y+offset.y,head.position.z+offset.z}};
+   return true;
+  }
   if(portrait){
    previousTime=0;
    quad={XR_TYPE_COMPOSITION_LAYER_QUAD};quad.space=local;quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH;

@@ -61,7 +61,9 @@ sealed class LauncherPackage {
  public readonly string DataRoot,Root,Logs,ManifestText;
  public readonly PackageManifest Manifest;
  readonly Func<Stream> payload;
- public string SettingsPath {get{return Path.Combine(DataRoot,"settings.json");}}
+ // Keep recovery, the session mutex and proxy backups shared across builds.
+ public string SettingsPath {get{return Path.Combine(DataRoot,Manifest.release=="FINAL-1.5"?"settings-community-1.5.json":"settings.json");}}
+ public string PreviousSettingsPath {get{return Path.Combine(DataRoot,"settings.json");}}
  public string SessionPath {get{return Path.Combine(DataRoot,"session.json");}}
  string CracktroSeenPath {get{return Path.Combine(DataRoot,"cracktro2.seen");}}
  public bool CracktroSeen {get{return File.Exists(CracktroSeenPath);}}

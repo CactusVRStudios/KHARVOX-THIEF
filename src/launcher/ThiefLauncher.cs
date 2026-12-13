@@ -53,6 +53,7 @@ sealed class Launcher : Window {
         if(!LauncherFiles.ReleaseTag(releaseTag))throw new InvalidDataException("Unsupported package version.");
         settingsPath=preview?Path.Combine(package.DataRoot,"preview-settings.json"):package.SettingsPath;
         string source=File.Exists(settingsPath)?settingsPath:Path.Combine(root,"settings.json");
+        if(!preview&&!File.Exists(source)&&File.Exists(package.PreviousSettingsPath))source=package.PreviousSettingsPath;
         var defaults=package.Defaults();
         settings=File.Exists(source)?json.Deserialize<Dictionary<string,object>>(File.ReadAllText(source)):new Dictionary<string,object>(defaults);
         if(settings==null)throw new InvalidDataException("settings.json must contain a JSON object.");
@@ -68,6 +69,7 @@ sealed class Launcher : Window {
         settings["game_directory"]=WindowsGamePath(FindGame(Convert.ToString(Value("game_directory"))));
         if(!preview)WriteSettings(settings);
         string releaseLabel=releaseTag.StartsWith("BETA-")?"Beta "+releaseTag.Substring(5):releaseTag.StartsWith("FINAL-")?releaseTag.Substring(6):releaseTag;
+        if(releaseTag=="FINAL-1.5")releaseLabel+=" Local";
         Title="KHARVOX THIEF | "+releaseLabel;Width=980;Height=760;MinWidth=860;MinHeight=680;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=bg;Foreground=Brushes.White;FontFamily=new FontFamily("Segoe UI");FontSize=14;
         canvas.Background=bg;canvas.Margin=new Thickness(26);Content=canvas;
@@ -118,8 +120,8 @@ sealed class Launcher : Window {
         Bool(render,"enable_logging","Enable Logging",
             "Saves diagnostic logs for troubleshooting.");
         var movement=Page("Movement",nav,pageHost,helpGroups);
-        Bool(movement,"manual_climbing","Gesture traversal (experimental)",
-            "Enables arm jumps, climbing, swimming strokes and ledge shooting in Full VR.");
+        Bool(movement,"manual_climbing","Free Climb (experimental)",
+            "Use grips to hold ledges. Reach to traverse, push down to climb up and release both grips to drop. Also enables arm jumps, bar swings, rope pulls, swimming and motion steering in Full VR.");
         ChoiceField(movement,"crouch_mode","Crouch button",new[]{new Choice("hold","Hold"),new Choice("toggle","Toggle")},
             "Hold to crouch or press once to toggle.");
         ChoiceField(movement,"movement_direction","Movement direction",new[]{new Choice("head","Head direction"),new Choice("offhand","Offhand direction")},
@@ -131,7 +133,7 @@ sealed class Launcher : Window {
         Number(movement,"smooth_speed","Smooth turn (degrees/s)",15,240,
             "Sets how fast you turn while holding the stick.");
         ChoiceField(movement,"left_hand_mode","Left Hand Mode",new[]{new Choice("off","Off"),new Choice("full","Full Button Swap"),new Choice("sticks","Stick swap only"),new Choice("standard-sticks","Keep standard sticks")},
-            "Keep standard sticks moves the weapon and holster to the left, while keeping the standard thumbsticks and face buttons. The other left-hand layouts swap the sticks. Full Button Swap also swaps the face buttons.");
+            "Keep standard sticks puts the weapon in the left hand, while keeping the standard thumbsticks and face buttons. The other left-hand layouts swap the sticks. Full Button Swap also swaps the face buttons.");
         Number(movement,"stick_deadzone","Stick deadzone",.05,.4,
             "Raise this if the character moves or turns with the sticks at rest.");
         Number(movement,"index_grip_force","Index grip pressure",.05,.8,
@@ -229,10 +231,24 @@ sealed class Launcher : Window {
             diagrams.Children.Add(image);
         }
         Heading(notes,"Quick controls");
-        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Squeeze the grip at that shoulder to draw or holster. With Manual reload on, take a fresh magazine from the opposite shoulder. Simply bring it to the weapon to reload. There is no mag eject button. For the attic toy pistol, release the trigger, then squeeze and release the weapon-hand grip away from your shoulder.",14,Brushes.White);
+        var basics=Text("Move with the left stick and turn with the right. Pull the trigger on your weapon hand to fire. Grip across your torso for the sidearm or behind your shoulder for a long gun. Repeat to stow. With Manual reload on, take a fresh magazine from the opposite shoulder. Simply bring it to the weapon to reload. There is no mag eject button. For the attic toy pistol, release the trigger, then squeeze and release the weapon-hand grip away from your shoulder.",14,Brushes.White);
         basics.Margin=new Thickness(0,0,0,7);notes.Children.Add(basics);
-        var leftHand=Text("In Left Hand Mode, draw from the left shoulder. With Keep standard sticks, move with the left stick and turn with the right. The other left-hand layouts swap those sticks. Vehicles, mounted guns and lockpicking keep their usual controls.",14,Brushes.White);
+        var leftHand=Text("In Left Hand Mode, reach to the right hip or behind the left shoulder. With Keep standard sticks, move with the left stick and turn with the right. The other left-hand layouts swap those sticks. Vehicles, mounted guns and lockpicking keep their usual controls.",14,Brushes.White);
         leftHand.Margin=new Thickness(0,0,0,16);notes.Children.Add(leftHand);
+        Heading(notes,"Free Climb (experimental)");
+        notes.Children.Add(Text("Hold one grip and reach sideways with your free hand. Reach quickly for a transfer, then grip on arrival. Push down to climb over a ledge. Release both grips to drop. On a rope, grip high and pull down to climb or grip low and lift to descend. Pump your arms on bars and release to jump. Swim with strokes, look down to dive and reach up with both grips to exit. To steer a car, hold one or both grips and turn your hands. The stick takes priority.",14,Brushes.White));
+        notes.Children.Add(Text("Lift both arms to jump. Crouch in tall grass to keep your position while looking around. You can still move with the stick. The game decides which ledges you can grab.",14,Brushes.White));
+        var guides=new WrapPanel{Margin=new Thickness(0,8,0,14)};
+        foreach(var guide in new[]{"climbing-en","driving-combat-en","climbing-es","driving-combat-es"}){
+            string path=package.FilePath("assets/guides/"+guide+".png");
+            if(!File.Exists(path))continue;
+            string label=guide.StartsWith("climbing")?"Climbing":"Driving & combat";
+            guides.Children.Add(Button(label+(guide.EndsWith("-en")?" (EN)":" (ES)"),delegate{Open(path);}));
+        }
+        if(guides.Children.Count>0){
+            Heading(notes,"Illustrated guides by Shaak4");
+            notes.Children.Add(guides);
+        }
         Heading(notes,"3D Cinema Game controller");
         notes.Children.Add(Text("Cinema switches between Xbox and Steam Frame when you press a button, squeeze a trigger or move a stick on the other controller. When your Steam desktop layout is empty, the launcher temporarily selects it to avoid keyboard bindings and restores normal Steam layout selection when Cinema ends. For other Steam layouts, select Gamepad to see Xbox prompts and use B to go back.",14,Brushes.White));
         notes.Children.Add(helpGroups);
@@ -305,7 +321,7 @@ sealed class Launcher : Window {
         ((FrameworkElement)options.First(o=>o.Key=="cinema_room").Control.Parent).Visibility=cinema?Visibility.Visible:Visibility.Collapsed;
         foreach(int index in new[]{1,2}){tabs[index].Visibility=cinema?Visibility.Collapsed:Visibility.Visible;pages[index].IsEnabled=!cinema;}
         foreach(var option in options.Where(o=>new[]{"stereoscopic_cinema","temporal_aa","direct_eye_rendering","forced_cover","forced_cover_camera","menu_pointer","block_mouse","roomscale","body_visibility"}.Contains(o.Key)))option.Control.IsEnabled=!cinema;
-        launch.ToolTip=cinema?"Start in 3D Cinema Game mode":"Start in Full VR mode";
+        launchLostLegacy.ToolTip=launch.ToolTip=cinema?"Start in 3D Cinema Game mode":"Start in Full VR mode";
     }
     TextBlock Text(string text,double size,Brush color){return new TextBlock{Text=text,FontSize=size,Foreground=color,TextWrapping=TextWrapping.Wrap};}
     Button Button(string caption,RoutedEventHandler action){var b=new Button{Content=caption,Padding=new Thickness(13,9,13,9),Margin=new Thickness(4,0,0,0),Background=panel,Foreground=Brushes.White,BorderBrush=Brush("#43505A"),Cursor=System.Windows.Input.Cursors.Hand};b.Click+=action;return b;}

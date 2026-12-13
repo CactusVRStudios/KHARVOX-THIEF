@@ -111,7 +111,7 @@ struct Profile {
  uint64_t supportSince{},supportLast{};bool supportReady{};
  Local propCandidate{};bool candidateMirrored{};uint64_t propSince{},propLast{};
  Local supportProp{};circlevr::Pose aimedCandidate{};uint64_t aimedSince{},aimedLast{};bool aimedSupport{};
- std::vector<Matrix> supportFingers;bool aimedMirroredSource{};
+ std::vector<Matrix> supportFingers;bool aimedMirroredSource{},keepLeftGrip{};
  Local primaryPalm{},primaryProp{};bool primaryReady{};
  bool referenceSupport{},referencePrimary{},primaryAuthored{};
 };
@@ -548,6 +548,8 @@ void skinningWeaponGrip(State& s){
  }
  if(s.captureSupport&&mode==4){
   if(captureFingers(s,matrices,palms,p->aimedMirroredSource,p->supportFingers)){s.captureSupport=false;
+   if(p->keepLeftGrip&&p->ready&&p->fingers.size()==s.fingers.size()&&p->supportFingers.size()==s.fingers.size())
+    for(size_t i=0;i<s.fingers.size();++i)if(s.fingers[i].hand==0)p->supportFingers[i]=p->fingers[i];
    if(!p->ready){p->fingers=p->supportFingers;p->prop=p->supportProp;p->ready=true;p->mirroredSource=false;}
    logf("ALPHA two-hand native AIM fingers captured weapon=%p count=%zu mirrored=%d",(void*)p->weapon,p->supportFingers.size(),p->aimedMirroredSource);}
  }
@@ -627,7 +629,7 @@ WeaponGripScope::WeaponGripScope(const NativePlayerSample& p,uintptr_t anim,uint
  // still be at a holster or the opposite hand. Do not learn that transition.
  if(!controllerWeaponPrimaryAttached(p,weapon))return;
  uint32_t type{};if(lostLegacy()&&readField(weapon+0x860,type))modelGrip_=legacyGripFit(equippedLegacyAttachmentType(weapon,type));
- if(!(alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&ledgeWeaponContext(p.state))&&
+ if(!(alphaSettings().gestureTraversal&&ledgeWeaponContext(p.state))&&
     !trackedFirstPersonArms(p.body,p.state))return;
  if(!ensureLayout(p,anim,skeleton,asset))return;
  if(s.primarySide!=main){s.profiles.clear();s.primarySide=main;}
@@ -716,6 +718,9 @@ WeaponGripScope::WeaponGripScope(const NativePlayerSample& p,uintptr_t anim,uint
  // The authored palm->prop transforms are weapon-relative constraints and
  // survive torso stabilization. Unlike tracked world wrists they still carry
  // the original support contact. Retain a settled pair, per weapon instance.
+ const auto slot=controllerWeaponSlot(p,weapon);
+ const bool leftPistol=lostLegacy()&&main==0&&slot==0;
+ const auto validSpan=[&](float span){return qualifiedSupportSpan(slot,span)&&(!leftPistol||span>=.06f);};
  Local palms[2]{},supportProp=oppositeLocal;
  bool supportSource=source&&armsReady[off]&&!wasSupported&&weaponState!=3&&!profile->supportReady;
  for(unsigned h=0;h<2;++h)supportSource=supportSource&&readMemory(locals+s.palm[h]*sizeof(Local),&palms[h],sizeof(Local))&&valid(palms[h]);
@@ -731,7 +736,7 @@ WeaponGripScope::WeaponGripScope(const NativePlayerSample& p,uintptr_t anim,uint
   const auto relative=circlevr::compose(primaryToWeapon,circlevr::inverse(supportToWeapon));
   const float separation=circlevr::length(relative.position);
   const auto a=relative.orientation,b=profile->supportCandidate.orientation;
-  if(qualifiedSupportSpan(controllerWeaponSlot(p,weapon),separation)){
+  if(validSpan(separation)){
    const bool same=std::abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w)>.999f&&circlevr::length(relative.position-profile->supportCandidate.position)<.004f;
    if(!profile->supportSince||s.updated-profile->supportLast>150||!same){profile->supportCandidate=relative;profile->supportSince=s.updated;}
    profile->supportLast=s.updated;
@@ -766,16 +771,21 @@ WeaponGripScope::WeaponGripScope(const NativePlayerSample& p,uintptr_t anim,uint
    }
    const float separation=circlevr::length(relative.position);const auto a=relative.orientation,b=profile->aimedCandidate.orientation;
    const float norm=a.x*a.x+a.y*a.y+a.z*a.z+a.w*a.w;
-   if(qualifiedSupportSpan(controllerWeaponSlot(p,weapon),separation)&&std::abs(norm-1)<.01f){
+   if(validSpan(separation)&&std::abs(norm-1)<.01f){
     const bool same=circlevr::length(relative.position-profile->aimedCandidate.position)<.008f&&std::abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w)>.995f;
     if(!profile->aimedSince||s.updated-profile->aimedLast>150||!same||profile->aimedMirroredSource!=oppositeSource){profile->aimedSince=s.updated;profile->aimedCandidate=relative;profile->aimedMirroredSource=oppositeSource;}
     profile->aimedLast=s.updated;
     if(s.updated-profile->aimedSince>=180){
      if(profile->referenceSupport){profile->supportFingers.clear();profile->referenceSupport=false;}
-     profile->support=relative;profile->palms[0]=palms[0];profile->palms[1]=palms[1];profile->supportProp=wanted;
-     profile->primaryToWeapon=circlevr::compose(circlevr::Pose{palms[main].rotation,palms[main].position},circlevr::Pose{wanted.rotation,wanted.position});
+     // Chloe's aimed animation can replace a calibrated left-hand pose
+     // with overlapping wrists. Only learn the support hand in that case.
+     profile->keepLeftGrip=leftPistol&&profile->ready&&profile->primaryReady&&!profile->referencePrimary;
+     if(profile->keepLeftGrip)palms[main]=profile->primaryPalm;
+     const auto& prop=profile->keepLeftGrip?profile->primaryProp:wanted;
+     profile->support=relative;profile->palms[0]=palms[0];profile->palms[1]=palms[1];profile->supportProp=prop;
+     profile->primaryToWeapon=circlevr::compose(circlevr::Pose{palms[main].rotation,palms[main].position},circlevr::Pose{prop.rotation,prop.position});
      profile->supportReady=profile->aimedSupport=true;s.captureSupport=true;
-     profile->primaryPalm=palms[main];profile->primaryProp=wanted;profile->primaryReady=profile->primaryAuthored=true;profile->referencePrimary=false;
+     profile->primaryPalm=palms[main];profile->primaryProp=prop;profile->primaryReady=profile->primaryAuthored=true;profile->referencePrimary=false;
      logf("ALPHA two-hand native AIM wrists captured weapon=%p slot=%d separation=%.4f mirrored=%d; before upper/arm overrides",(void*)weapon,controllerWeaponSlot(p,weapon),separation,oppositeSource);
     }
    }else {

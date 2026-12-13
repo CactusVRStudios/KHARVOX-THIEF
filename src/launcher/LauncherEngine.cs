@@ -88,7 +88,7 @@ static class LaunchSettings {
  public static Dictionary<string,object> Effective(Dictionary<string,object> saved){
   var s=new Dictionary<string,object>(saved);
   if((string)s["game_mode"]=="cinema_game"){
-   foreach(string k in new[]{"first_person","roomscale","block_mouse","controller_tracking","controller_aim","arm_ik","stable_upper_body","physical_melee","direct_walking","menu_pointer","virtual_gunstock","manual_reload","fast_weapon_switch","forced_cover_camera"})s[k]=false;
+   foreach(string k in new[]{"manual_climbing","first_person","roomscale","block_mouse","controller_tracking","controller_aim","arm_ik","stable_upper_body","physical_melee","direct_walking","menu_pointer","virtual_gunstock","manual_reload","fast_weapon_switch","forced_cover_camera"})s[k]=false;
    foreach(string k in new[]{"stereoscopic_cinema","game_hud","gun_laser","forced_cover","original_gun_accuracy","temporal_aa"})s[k]=true;
    s["body_visibility"]="full_body";s["world_scale"]=1.0;
   }else s["cinema_room"]=false;

@@ -196,7 +196,9 @@ inline bool remapControllerPrompt(std::string_view source,const ControllerPrompt
   if(!icon.empty()){std::copy(icon.begin(),icon.end(),output.begin());output[icon.size()]=0;return true;}
  }
  // The scripted action can build its hint during the cinema handoff.
- if(action==0x0c6a7b12&&source=="key_e"&&(c.route==InputRoute::Cinema||c.route==InputRoute::CinematicActions)&&knownPromptProfile(c.profiles[0])){
+ if(action==0x0c6a7b12&&source=="key_e"&&knownPromptProfile(c.profiles[0])&&
+    (c.route==InputRoute::Cinema||c.route==InputRoute::CinematicActions||
+     c.route==InputRoute::Gameplay||c.route==InputRoute::Combat)){
   const std::string_view symbol=c.swordDuel?controllerPromptFace("y_xb",c):interactIcon(c);
   std::copy(symbol.begin(),symbol.end(),output.begin());output[symbol.size()]=0;return true;
  }

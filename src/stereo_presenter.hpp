@@ -18,6 +18,7 @@ template<class Api> class StereoPresenter {
  Api& xr;
  XrSession session;XrSpace space;ID3D12Device* device;ID3D12CommandQueue* queue;
  DXGI_FORMAT targetFormat;
+ bool featherCinema{};
  XrSwapchain swaps[2]{};
  bool readableShotTarget[2]{};
  std::vector<XrSwapchainImageD3D12KHR> images[2];
@@ -122,6 +123,7 @@ public:
  unsigned cinemaLayers(const XrPosef& screen,float screenWidth,const XrCompositionLayerBaseHeader** layers){
   if(!held||!held->eyes[0].rig.cinema)return 0;
   for(unsigned i=0;i<2;++i){auto& q=cinemaQuads[i];q={XR_TYPE_COMPOSITION_LAYER_QUAD};
+   if(featherCinema)q.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
    q.space=space;q.pose=screen;q.size={screenWidth,screenWidth/held->eyes[0].rig.cinemaAspect};
    q.eyeVisibility=i?XR_EYE_VISIBILITY_RIGHT:XR_EYE_VISIBILITY_LEFT;
    q.subImage=projectionViews[i].subImage;
@@ -129,7 +131,7 @@ public:
   }
   return 2;
  }
- bool present(const std::shared_ptr<const thief::StereoPair>& pair,const std::shared_ptr<const thief::GameHudImage>& cinemaHud={},thief::CinemaRoom* room=nullptr){
+ bool present(const std::shared_ptr<const thief::StereoPair>& pair,const std::shared_ptr<const thief::GameHudImage>& cinemaHud={},thief::CinemaRoom* room=nullptr,bool pimax=false){
   if(!pair)return false;
   if(pair->serial!=accepted){
    std::array<double,7> elapsed{};auto stamp=thief::performanceTick();
@@ -156,7 +158,7 @@ public:
     output[i]=thief::planEyeOutput(recommendation,raster,visible,outputScale);
     if(!output[i].width)return false; // Never stretch a raster that lacks the requested rays.
     const auto& crop=output[i];
-    convert[i]=desc.Format!=targetFormat||desc.Width!=crop.width||desc.Height!=crop.height||crop.scaleX!=1||crop.scaleY!=1||crop.offsetX!=0||crop.offsetY!=0;
+    convert[i]=(pimax&&pair->eyes[i].rig.cinema)||desc.Format!=targetFormat||desc.Width!=crop.width||desc.Height!=crop.height||crop.scaleX!=1||crop.scaleY!=1||crop.offsetX!=0||crop.offsetY!=0;
     ensureSwapchain(i,crop.width,crop.height);
     if(widths[i]!=crop.width||heights[i]!=crop.height){
      widths[i]=crop.width;heights[i]=crop.height;
@@ -185,10 +187,11 @@ public:
       GetTickCount64()-cinemaHud->capturedAt<500&&cinemaHud->color&&
       cinemaHud->width&&cinemaHud->height)heldCinemaHud=cinemaHud;
    check(allocator->Reset(),"stereo allocator reset");check(list->Reset(allocator.Get(),nullptr),"stereo list reset");
+   featherCinema=pimax&&pair->eyes[0].rig.cinema;
    unsigned laserDraws[2]{};
    bool contactSubmitted[2]{};
    for(unsigned i=0;i<2;++i){auto source=pair->eyes[i].color.Get();auto target=images[i][indices[i]].texture;
-    if(convert[i]){const auto& crop=output[i];auto b=barrier(source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);thief::imageBarrier(list.Get(),b);transfers[i][modes[i]].record(device,list.Get(),source,target,targetFormat,widths[i],heights[i],crop.scaleX,crop.scaleY,crop.offsetX,crop.offsetY);std::swap(b.Transition.StateBefore,b.Transition.StateAfter);thief::imageBarrier(list.Get(),b);}
+    if(convert[i]){const auto& crop=output[i];auto b=barrier(source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);thief::imageBarrier(list.Get(),b);transfers[i][modes[i]].record(device,list.Get(),source,target,targetFormat,widths[i],heights[i],crop.scaleX,crop.scaleY,crop.offsetX,crop.offsetY,featherCinema);std::swap(b.Transition.StateBefore,b.Transition.StateAfter);thief::imageBarrier(list.Get(),b);}
     else{D3D12_RESOURCE_BARRIER bs[]{barrier(source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE),barrier(target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_DEST)};thief::imageBarrier(list.Get(),bs[0]);list->ResourceBarrier(1,bs+1);D3D12_TEXTURE_COPY_LOCATION dst{target,D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX},src{source,D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);for(auto& b:bs)std::swap(b.Transition.StateBefore,b.Transition.StateAfter);thief::imageBarrier(list.Get(),bs[0]);list->ResourceBarrier(1,bs+1);}
     if(laserReady&&thief::weaponLaserPresentation(pair->eyes[i].rig.cinema,thief::cinemaGame()))laserDraws[i]=laser.record(device,list.Get(),target,targetFormat,widths[i],heights[i],pair->eyes[i],i,&contactSubmitted[i]);
     if(rifleReady){rifle.record(device,list.Get(),target,targetFormat,widths[i],heights[i],pair->eyes[i],i);rifle.record(device,list.Get(),target,targetFormat,widths[i],heights[i],pair->eyes[i],i,true,pair.get());}
@@ -198,7 +201,7 @@ public:
      auto b=barrier(hud,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);
      cinemaHudTransfers[i].record(device,list.Get(),hud,target,targetFormat,widths[i],heights[i],
       float(crop.width)/heldCinemaHud->width,float(crop.height)/heldCinemaHud->height,
-      float(crop.x)/heldCinemaHud->width,float(crop.y)/heldCinemaHud->height);
+      float(crop.x)/heldCinemaHud->width,float(crop.y)/heldCinemaHud->height,featherCinema);
      std::swap(b.Transition.StateBefore,b.Transition.StateAfter);list->ResourceBarrier(1,&b);
     }
     if(room&&i==0&&pair->eyes[0].rig.cinema)room->recordMonoSample(list.Get(),{target,false,true,{{0,0},{int(widths[i]),int(heights[i])}},D3D12_RESOURCE_STATE_RENDER_TARGET,targetFormat});

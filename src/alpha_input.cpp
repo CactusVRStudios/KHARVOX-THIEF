@@ -30,6 +30,8 @@
 #include "left_hand_input.hpp"
 #include "swim_control.hpp"
 #include "ground_arm_jump.hpp"
+#include "community_motion.hpp"
+#include "grass_cover.hpp"
 #include "physical_bar_swing.hpp"
 #include "physical_rope_pull.hpp"
 #include "physical_swimming.hpp"
@@ -138,63 +140,106 @@ bool groundRopeAttached(const NativePlayerSample& p){
 }
 int shoulderWeaponSlot(const NativePlayerSample&,int,bool,int);
 bool applyCommunityTraversal(const NativePlayerSample& player,const SceneSample& scene,const hands::Snapshot& input,
- XINPUT_GAMEPAD& pad,bool gameplay,bool groundRope){
+ XINPUT_GAMEPAD& pad,bool gameplay,bool groundRope,const MotionMappingOptions& options){
+ if(!alphaSettings().gestureTraversal)return false;
  static GroundArmJump jump;
  static PhysicalSwimming swim;
  static PhysicalBarSwing swing;
  static PhysicalRopePull rope;
+ static HandRopeClimb climb;
+ static MotionWheel wheel;
  static NativeInputIdentity owner{};
- static uint64_t session{},bindings{};
+ static uint64_t session{},bindings{},last{},exitUntil{};
+ static std::array<bool,2> held{};
  const auto now=GetTickCount64();
- const bool valid=alphaFlag("THIEF_EXPERIMENTAL_HAND_CLIMB",false)&&gameplay&&alphaSettings().firstPerson&&
-  !scene.document&&input.focused&&input.headTracked&&input.tick&&now>=input.tick&&now-input.tick<=100&&
-  input.hands[0].tracked&&input.hands[1].tracked;
  const auto identity=playerInputIdentity(player,firstPersonRecenterSerial());
- if(!valid||identity!=owner||session!=input.session||bindings!=input.bindingsEpoch){
-  jump.clear();swim.clear();swing.clear();rope.clear();
+ const bool driving=!strcmp(player.state,".?AVDrive@Player@@");
+ const auto& head=input.head.orientation;
+ const float norm=head.x*head.x+head.y*head.y+head.z*head.z+head.w*head.w;
+ bool valid=gameplay&&player.rootValid&&identity.actor.valid()&&!scene.document&&!scene.loading&&
+  input.session&&input.focused&&input.headTracked&&input.tick&&now>=input.tick&&now-input.tick<=100&&
+  std::isfinite(norm)&&std::abs(norm-1.f)<.04f;
+ for(const auto& hand:input.hands){
+  const auto& pos=hand.grip.position;
+  if(!hand.tracked){if(!driving)valid=false;continue;}
+  if(!std::isfinite(pos.x)||!std::isfinite(pos.y)||!std::isfinite(pos.z)||
+     !std::isfinite(hand.profile==hands::Profile::Index?hand.squeezeForce:hand.squeeze))valid=false;
+ }
+ if(!valid||identity!=owner||session!=input.session||bindings!=input.bindingsEpoch||
+    input.tick<last||input.tick-last>100){
+  jump.clear();swim.clear();swing.clear();rope.clear();climb={};wheel={};held={};exitUntil=0;
   owner=identity;session=input.session;bindings=input.bindingsEpoch;
  }
- if(!valid)return false;
+ last=input.tick;
+ grass::update(valid?identity:NativeInputIdentity{},player.player,now,
+  !strcmp(player.state,".?AVCrouch@Player@@"),player.root);
+ if(!valid){publishMotion({});resetManualClimb();return false;}
+ for(unsigned i=0;i<2;++i){
+  const auto& hand=input.hands[i];const bool index=hand.profile==hands::Profile::Index;
+  held[i]=hand.tracked&&(index?hand.squeezeForce:hand.squeeze)>=(index?options.indexForce:options.gripPress)*(held[i]?.65f:1.f);
+ }
  const unsigned main=weaponHand(player.body),off=1-main;
- const auto grip=[&](unsigned i){
-  const auto& hand=input.hands[i];
-  return hand.profile==hands::Profile::Index?hand.squeezeForce>.20f:hand.squeeze>.55f;
- };
- const std::array<bool,2> held{grip(0),grip(1)};
  const auto& left=input.hands[0].grip.position;const auto& right=input.hands[1].grip.position;
- const auto head=input.head.orientation;
  const auto face=circlevr::rotate(circlevr::Quat{head.x,head.y,head.z,head.w},{0,0,-1});
  const std::array<float,2> forward{face.x*left.x+face.z*left.z,face.x*right.x+face.z*right.z};
  const bool moving=std::hypot(float(pad.sThumbLX),float(pad.sThumbLY))>7000.f;
+ MotionFrame frame{identity,input.session,input.bindingsEpoch,input.tick};
+ if(!driving)wheel={};
+ if(!attachedRope(player.state))climb={};
+ if(player.body!=BodyContext::Swimming){swim.clear();exitUntil=0;}
+ if(!groundRope)rope.clear();
+ if(strcmp(player.state,".?AVOverHeadSwing@Player@@"))swing.clear();
+ if(strcmp(player.state,".?AVMove@Player@@")&&player.body!=BodyContext::Sliding)jump.clear();
+ if(driving){
+  frame.driving=true;
+  const float axis=wheel.update(input,held,pad.sThumbLX/32767.f);
+  if(!wheel.stick&&(wheel.grips[0].captured||wheel.grips[1].captured))
+   pad.sThumbLX=SHORT(std::clamp(axis,-1.f,1.f)*32767.f);
+  frame.stick=wheel.stick;frame.tilt=wheel.tilt;
+  frame.onWheel={wheel.grips[0].captured,wheel.grips[1].captured};
+ }else if(attachedRope(player.state)&&ropeActionReady){
+  const int stroke=climb.update(input.tick,{left.y,right.y},held,moving);
+  if(stroke){frame.climbingRope=true;pad.sThumbLX=0;pad.sThumbLY=SHORT(stroke*28000);}
+ }
+ publishMotion(frame);
+ if(driving||attachedRope(player.state)){resetManualClimb();return true;}
  if(ledgeWeaponContext(player.state)&&shoulderWeaponSlot(player,0,false,0)==0){
   const auto aim=input.hands[off].trigger,fire=input.hands[main].trigger;
   if(std::isfinite(aim)&&aim>.40f)pad.bLeftTrigger=255;
   if(std::isfinite(fire)&&fire>.25f)pad.bRightTrigger=static_cast<BYTE>(std::clamp(fire,0.f,1.f)*255.f);
-  if((std::isfinite(aim)&&aim>.40f)||(std::isfinite(fire)&&fire>.25f))return true;
+  if((std::isfinite(aim)&&aim>.40f)||(std::isfinite(fire)&&fire>.25f)){resetManualClimb();return true;}
  }
- if(player.body==BodyContext::OnFoot||player.body==BodyContext::Sliding){
+ if(!groundRope&&(!strcmp(player.state,".?AVMove@Player@@")||player.body==BodyContext::Sliding)){
   if(!held[0]&&!held[1]&&input.hands[0].trigger<.22f&&input.hands[1].trigger<.22f){
-   if(jump.update(input.tick,{left.y,right.y},true,moving||player.body==BodyContext::Sliding))pad.wButtons|=XINPUT_GAMEPAD_A;
+   if(jump.update(input.tick,{left.y,right.y},deliberateArmJump.load(),moving||player.body==BodyContext::Sliding))pad.wButtons|=XINPUT_GAMEPAD_A;
   }else jump.clear();
  }else jump.clear();
  if(player.body==BodyContext::Swimming){
-  const bool reach=held[0]&&held[1]&&strstr(scene.name,"SurfaceSwim");
+  const bool surface=strstr(scene.name,"SurfaceSwim")!=nullptr;
+  const bool reach=held[0]&&held[1]&&surface;
   const auto motion=swim.update(input.tick,{{{left.x,left.y,left.z},{right.x,right.y,right.z}}},reach);
-  if(!moving&&motion==PhysicalSwimming::Motion::Forward)pad.sThumbLY=28000;
-  if(reach&&motion==PhysicalSwimming::Motion::ReachForExit&&!(pad.wButtons&XINPUT_GAMEPAD_B)){
+  const bool manual=pad.wButtons&(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B);
+  if(!surface)exitUntil=0;
+  else if(reach&&motion==PhysicalSwimming::Motion::ReachForExit&&input.tick>=exitUntil)exitUntil=input.tick+430;
+  if(!manual&&input.tick<exitUntil){
    if(!moving)pad.sThumbLY=32767;
    pad.wButtons|=XINPUT_GAMEPAD_A;
+  }else if(!moving&&motion==PhysicalSwimming::Motion::Forward){
+   pad.sThumbLX=0;pad.sThumbLY=28000;
+   if(!manual&&face.y<-.30f)pad.wButtons|=XINPUT_GAMEPAD_B;
+   if(!manual&&face.y>.30f&&strstr(scene.name,"Underwater"))pad.wButtons|=XINPUT_GAMEPAD_A;
   }
  }else swim.clear();
  if(!strcmp(player.state,".?AVOverHeadSwing@Player@@")){
   const auto action=swing.update(input.tick,(forward[0]+forward[1])*.5f,held[0]||held[1],!held[0]&&!held[1]);
   if(!moving&&action.axis>0)pad.sThumbLY=SHORT(action.axis*32767.f);
-  if(action.jump)pad.wButtons|=XINPUT_GAMEPAD_A;
+  if(!moving&&action.jump)pad.wButtons|=XINPUT_GAMEPAD_A;
+  resetManualClimb();
   return true;
  }else swing.clear();
  if(groundRope){if(rope.update(input.tick,forward,held)&&!moving)pad.sThumbLY=-30200;}
  else rope.clear();
- return firstPersonManualClimb(player,input,pad);
+ return firstPersonManualClimb(player,input,held,pad);
 }
 int selectedWeaponSlot(const NativePlayerSample& p){
  uintptr_t vt{};int slot=-1;
@@ -804,7 +849,6 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
    firstPersonMovement(sample,out,realMove,&actor,handMode);
    if(handMode==NativeHandMode::Ladder)out.sThumbRX=out.sThumbRY=0; // Also during a stale rig handoff.
    if(!realMove&&!mapped.axesReady[0])out.sThumbLX=out.sThumbLY=0;
-   if(firstPersonPullUpButton(actor))out.wButtons|=XINPUT_GAMEPAD_A;
   }
   if(inspecting)out.sThumbRX=out.sThumbRY=0;
   portraitInspectionTick.store(inspecting&&mapped.valid&&sample.focused&&sample.headTracked?sample.tick:0,std::memory_order_relaxed);
@@ -812,7 +856,9 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   {std::lock_guard lock(boatInputMutex);
    boatInput=driving?BoatInput{actor.handle,actor.generation,now,sample.session,sample.bindingsEpoch,out.bRightTrigger/255.f,out.bLeftTrigger/255.f}:BoatInput{};
   }
-  applyCommunityTraversal(actor,scene,physical,out,vr&&mapped.valid,groundRope);
+  const bool manualClimb=applyCommunityTraversal(actor,scene,physical,out,
+   vr&&mapped.valid&&!nativeHands&&!mapped.dpadLayer&&route!=InputRoute::Lockpick,groundRope,options);
+  if(!manualClimb&&trackedMovement&&firstPersonPullUpButton(actor))out.wButtons|=XINPUT_GAMEPAD_A;
   publishSwimButtons(actor,sample,out,vr&&mapped.valid);
   if(route==InputRoute::Lockpick){
    static NativeObjectIdentity reportedLock{};
@@ -833,6 +879,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
     logf("TLL ladder input left=(%d,%d) tracked=%d rootY=%.4f",int(out.sThumbLX),int(out.sThumbLY),trackedMovement,actor.root[1]);
    }
   }
+  applyVrPresenceInput(out);
   if(memcmp(&previous,&out,sizeof(out))||touchpad!=previousTouchpad){++packet;previous=out;previousTouchpad=touchpad;}
   state->dwPacketNumber=packet;return ERROR_SUCCESS;
  }
@@ -1044,7 +1091,7 @@ DWORD WINAPI getState(DWORD index,XINPUT_STATE* state){
   logf("ALPHA ground rope pull context=%d held=%d grips=%d/%d stick=(%.3f %.3f) nativeLB=%d state=%s; native attachment, no synthetic jump",
    groundRope,mapped.ropePull,mapped.grips[0],mapped.grips[1],out.sThumbLX/32767.f,out.sThumbLY/32767.f,bool(out.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER),player.state);
  }
- const bool manualClimb=applyCommunityTraversal(player,scene,physical,out,gameplay&&valid,groundRope);
+ const bool manualClimb=applyCommunityTraversal(player,scene,physical,out,gameplay&&valid&&!nativeHands&&!mapped.dpadLayer,groundRope,options);
  publishSwimButtons(player,sample,out,gameplay&&valid);
  if(!manualClimb&&gameplay&&valid&&firstPersonPullUpButton(player))out.wButtons|=XINPUT_GAMEPAD_A;
  static bool previousFocusDown{};static unsigned focusReports{};
@@ -1154,6 +1201,8 @@ bool processControllerWeaponChoice(const NativePlayerSample& p){
 bool firstPersonRopeSwingActive(const NativePlayerSample& p){
  if(alphaFlatTestEnabled()||!alphaSettings().firstPerson||!ropeActionReady.load()||!attachedRope(p.state))return false;
  const auto sample=hands::latest();const auto now=GetTickCount64();
+ const auto frame=motionFrame(sample,now);
+ if(frame.climbingRope&&frame.owner==playerInputIdentity(p,firstPersonRecenterSerial()))return false;
  std::lock_guard lock(ropeSwingMutex);
  return ropeSwingInput.active(p.handle,p.generation,sample,now);
 }
@@ -1181,6 +1230,7 @@ void installAlphaInput(){
     if(*weaponActionQuery)(void)weaponActionQuery->enable();
    }
   }
+  grass::install();
   installSwimControl();
   installRopeAction();
   installBoatActions();

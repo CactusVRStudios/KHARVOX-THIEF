@@ -1,6 +1,7 @@
 // Exercises the production rig without injection, OpenXR, or game memory access.
 // All native samples are explicit local fixtures; absent joints fail closed.
 #include "first_person.hpp"
+#include "combat_control.hpp"
 #include "native_hand_action.hpp"
 #include "direct_walk.hpp"
 #include "traversal_view.hpp"
@@ -23,6 +24,10 @@
 void logf(const char*,...){}
 namespace thief {
 void clearStereoBridge(){}
+// The fixture is unarmed, including while hanging.
+uintptr_t activeControllerWeapon(const NativePlayerSample&){return 0;}
+WeaponStartupSample controllerWeaponStartup(const NativePlayerSample&){return {};}
+int controllerWeaponSlot(const NativePlayerSample&,uintptr_t){return -1;}
 bool testFreeCrouch{},testCrouchButton{},testCrouchBlocked{};
 bool testNativeHands{};
 bool testLadder{};
@@ -1887,6 +1892,48 @@ int main(int argc,char** argv){
     require(!firstPersonClimbLateralSelection(p,requested*amount,amount,selectedRay),"pause cannot apply pending lateral selection");
    }
    puts("Body-relative ledge lateral: corners, diagonal noise, analog strength, rear-look hysteresis, native projection, physical/stick opposite-ledge intent and ownership guards passed (offline).");return 0;
+  }
+  if(argc>1&&!strcmp(argv[1],"--community-climb")){
+   using namespace thief;
+   SetEnvironmentVariableW(L"THIEF_ALPHA",L"1");SetEnvironmentVariableW(L"THIEF_ALPHA_FLAT_TEST",L"0");
+   SetEnvironmentVariableW(L"THIEF_FIRST_PERSON",L"1");SetEnvironmentVariableW(L"THIEF_EXPERIMENTAL_HAND_CLIMB",L"1");
+   setFirstPersonClimbInputReady(true);
+   NativePlayerSample p;p.player=p.handle=1;p.generation=1;p.rootValid=p.rootRotationValid=true;p.rootRotation[3]=1;
+   strcpy_s(p.state,".?AVEdge@Player@@");p.body=classifyNativeBody(p.state);
+   SceneSample scene;scene.kind=NativeScene::GameplayCandidate;
+   circlevr::Pose head{{0,0,0,1},{0,1.7f,0}};float pose[8]{};
+   auto& sample=hands::testHands;sample.focused=sample.headTracked=true;sample.session=1;
+   for(unsigned h=0;h<2;++h){
+    sample.hands[h].tracked=true;sample.hands[h].grip.orientation.w=1;
+    sample.hands[h].grip.position={h?.2f:-.2f,1.4f,-.3f};
+   }
+   testContactValid=true;testContact.attachment=1;testContact.rotation[3]=1;testContact.halfSpan=.2f;
+   XINPUT_GAMEPAD pad{};
+   auto update=[&](bool grip,SHORT stick=0){
+    sample.tick=GetTickCount64();++sample.sequence;fillPose(pose);
+    require(applyFirstPersonCamera(p,scene,head,true,pose),"camera accepts ledge");
+    pad={};pad.sThumbLX=stick;sample.hands[0].squeeze=grip?1.f:0.f;
+    return firstPersonManualClimb(p,sample,{grip,false},pad);
+   };
+   require(!update(false)&&!pad.wButtons,"native catch preserved until grip");
+   circlevr::Pose unarmedPose;
+   require(!firstPersonHand(1,true,unarmedPose),"an unarmed ledge catch keeps native contact");
+   require(update(true),"grip engages");
+   sample.hands[1].tracked=false;
+   require(!update(false)&&!pad.wButtons,"tracking loss is not a drop");
+   sample.hands[1].tracked=true;
+   require(!update(false)&&!pad.wButtons,"tracking recovery needs a new grip");
+   require(update(true),"re-grip");
+   require(!update(true,18000)&&pad.sThumbLX==18000,"stick priority");
+   require(!update(false),"stick handoff cancels drop");
+   require(update(true),"re-grip after stick");
+   ++sample.bindingsEpoch;require(!update(false),"binding change cancels drop");
+   require(update(true),"re-grip after remapping");
+   bool dropped=false;
+   for(int i=0;i<10&&!dropped;++i){Sleep(40);require(update(false),"open hands retain intent");dropped=(pad.wButtons&XINPUT_GAMEPAD_B)!=0;}
+   require(dropped,"releasing both grips requests a native drop");
+   testContactValid=false;require(!update(true),"missing native contact");
+   puts("Community ledge handoff checks passed.");return 0;
   }
   if(argc>1&&!strcmp(argv[1],"--climbing")){
    SetEnvironmentVariableW(L"THIEF_ALPHA",L"1");SetEnvironmentVariableW(L"THIEF_ALPHA_FLAT_TEST",L"0");

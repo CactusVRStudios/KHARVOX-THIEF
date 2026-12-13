@@ -18,14 +18,14 @@ public:
   const char* shader=R"(
 Texture2D<float4> source:register(t0);
 SamplerState linearClamp:register(s0);
-cbuffer TransferSize:register(b0) {float2 targetSize;float2 uvScale;float2 uvOffset;}
+cbuffer TransferSize:register(b0) {float2 targetSize;float2 uvScale;float2 uvOffset;float featherCinema;}
 float3 readColor(float2 p) {
  uint w,h;source.GetDimensions(w,h);
  if(w==uint(targetSize.x)&&h==uint(targetSize.y)&&all(uvScale==1)&&all(uvOffset==0))return source.Load(int3(uint(p.x),uint(p.y),0)).rgb;
  return source.SampleLevel(linearClamp,(p/targetSize)*uvScale+uvOffset,0).rgb;
 }
 float4 vs(uint id:SV_VertexID):SV_Position {float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1);}
-float4 ps(float4 p:SV_Position):SV_Target {
+float4 transfer(float4 p) {
 #if defined(HUD_ALPHA)
  float4 c=source.SampleLevel(linearClamp,(p.xy/targetSize)*uvScale+uvOffset,0);
  float a=saturate(c.a);float3 straight=saturate(c.rgb/max(a,0.0001));
@@ -45,6 +45,17 @@ float4 ps(float4 p:SV_Position):SV_Target {
  float3 low=c/12.92;float3 high=pow((c+0.055)/1.055,2.4);
  return float4(lerp(high,low,step(c,0.04045)),1);
 #endif
+}
+float4 ps(float4 p:SV_Position):SV_Target {
+ float4 color=transfer(p);
+ if(featherCinema>0){
+  // Fade inside the film. UVs, menu hit testing and the panel size stay 1:1.
+  float aspect=targetSize.x/targetSize.y;
+  float2 d=abs(p.xy/targetSize-.5)*float2(aspect,1)-float2(aspect*.5-.06,.44);
+  float edge=length(max(d,0))+min(max(d.x,d.y),0)-.058;
+  color*=1-smoothstep(-.018,0,edge);
+ }
+ return color;
 })";
   Blob vs,ps,blob,errors;
   D3D_SHADER_MACRO defines[]{{"LINEAR_HDR","1"},{encodeSdr?"ENCODE_SDR":nullptr,"1"},{nullptr,nullptr}};
@@ -55,7 +66,7 @@ float4 ps(float4 p:SV_Position):SV_Target {
   compile("vs","vs_5_0",vs);compile("ps","ps_5_0",ps);
   D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
   D3D12_ROOT_PARAMETER params[2]{};params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[0].DescriptorTable={1,&range};params[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-  params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[1].Constants={0,0,6};params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+  params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[1].Constants={0,0,7};params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=2;rs.pParameters=params;rs.NumStaticSamplers=1;rs.pStaticSamplers=&sampler;
   require(D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&errors),"serialize root");
@@ -80,13 +91,13 @@ float4 ps(float4 p:SV_Position):SV_Target {
   require(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtvHeap)),"RTV heap");
  }
  // Caller fences every submission before descriptors can be overwritten.
- void record(ID3D12Device* device,ID3D12GraphicsCommandList* list,ID3D12Resource* source,ID3D12Resource* target,DXGI_FORMAT targetFormat,UINT width,UINT height,float scaleX=1,float scaleY=1,float offsetX=0,float offsetY=0) {
+ void record(ID3D12Device* device,ID3D12GraphicsCommandList* list,ID3D12Resource* source,ID3D12Resource* target,DXGI_FORMAT targetFormat,UINT width,UINT height,float scaleX=1,float scaleY=1,float offsetX=0,float offsetY=0,bool featherCinema=false) {
   D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=source->GetDesc().Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;
   device->CreateShaderResourceView(source,&srv,srvHeap->GetCPUDescriptorHandleForHeapStart());
   D3D12_RENDER_TARGET_VIEW_DESC rtv{};rtv.Format=targetFormat;rtv.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2D;
   auto handle=rtvHeap->GetCPUDescriptorHandleForHeapStart();device->CreateRenderTargetView(target,&rtv,handle);
   ID3D12DescriptorHeap* heaps[]={srvHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootSignature(root.Get());list->SetPipelineState(pipeline.Get());list->SetGraphicsRootDescriptorTable(0,srvHeap->GetGPUDescriptorHandleForHeapStart());
-  float constants[]{float(width),float(height),scaleX,scaleY,offsetX,offsetY};list->SetGraphicsRoot32BitConstants(1,6,constants,0);
+  float constants[]{float(width),float(height),scaleX,scaleY,offsetX,offsetY,featherCinema?1.f:0.f};list->SetGraphicsRoot32BitConstants(1,7,constants,0);
   D3D12_VIEWPORT vp{0,0,(float)width,(float)height,0,1};D3D12_RECT rect{0,0,(LONG)width,(LONG)height};list->RSSetViewports(1,&vp);list->RSSetScissorRects(1,&rect);list->OMSetRenderTargets(1,&handle,FALSE,nullptr);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);
  }
  void retainInFlight(){root.Detach();pipeline.Detach();srvHeap.Detach();rtvHeap.Detach();}
