@@ -12,6 +12,11 @@ Version 1.5 integrates [Shaak4’s community VR controls](https://github.com/Sha
 
 For a rollback, finish the game session and open the original 1.4 launcher. The 1.5 launcher reads the previous settings on first use and saves its own changes in `settings-community-1.5.json`. Both versions share session recovery.
 
+## Contributors
+
+- [CactusVRStudios](https://github.com/CactusVRStudios) created and maintains KHARVOX THIEF.
+- [Shaak4](https://github.com/Shaak4) contributed the community VR controls and illustrated guides. [Watch Shaak4 on YouTube](https://youtube.com/@shaak4).
+
 ## Features
 
 - Fully playable first-person VR mode
