@@ -1,4 +1,4 @@
-# Community VR port for KHARVOX THIEF 1.4
+# Community VR controls for KHARVOX THIEF 1.5
 
 KHARVOX THIEF and the 1.4 attic toy-pistol fix are by Cactus and the upstream contributors. The community changes build on the 1.4 source, using the existing native input, weapon, camera and render adapters.
 
@@ -11,9 +11,9 @@ KHARVOX THIEF and the 1.4 attic toy-pistol fix are by Cactus and the upstream co
 - The non-weapon trigger still requests ledge aim. Fire with the weapon-hand trigger. In left-handed mode these are the right and left triggers respectively. The support arm stays on the native contact. The native sidearm reload can run on a ledge even while **Manual reload** is on.
 - **Keep standard sticks** keeps left-stick movement and right-stick turning with the weapon in the left hand.
 
-## Local 1.5 integration
+## Integration in 1.5
 
-The source merge uses Shaak4’s community-vr-1.4 at `bf31e99` and selected additions from community-vr-1.3 at `1eedf37`. The English and Spanish guides come from `60b366b`. The local launcher embeds the controls and uses the existing native VR runtime. No external community DLL or install script is required.
+The source merge uses [Shaak4’s community VR fork](https://github.com/Shaak4/KHARVOX-THIEF), including community-vr-1.4 at `bf31e99` and selected additions from community-vr-1.3 at `1eedf37`. The English and Spanish guides come from `60b366b`. The launcher embeds the controls and uses the existing native VR runtime. No external community DLL or install script is required.
 
 - Hold one or both grips to steer. Release a hand to move it freely. With both grips held, a wheel shows the turn. The stick takes priority.
 - On a hanging rope, grip higher and pull down to ascend. Grip low and lift to descend. During a swim stroke, look down to dive or up to surface.
@@ -25,9 +25,3 @@ The source merge uses Shaak4’s community-vr-1.4 at `bf31e99` and selected addi
 Build the x64 Release targets `dxgi`, `thief-xr-size`, `thief-community-motion-check`, `thief-alpha-rig-check` and `thief-alpha-input-check`. Use `thief-alpha-rig-check --community-climb` for the grip and stick handoff. The local packaging process still needs the project's private runtime assets. Tests without a headset cannot verify scene-specific hand alignment, comfort, hiding or driving.
 
 The general rig test with no arguments fails its eye anchor assertion in both the unmodified 1.4 source and this build. The separate movement, ledge and tracking cases run independently.
-
-## Original 1.4 port status before this integration
-
-The C# launcher source compiled. Standalone checks passed for the two-arm jump, swimming strokes, hand-over-hand rope pull and ledge state classification. A native compile attempt stopped in the available CIRCLE headers. They lack the upstream tracking snapshot fields, including `bindingsEpoch`, `squeezeForce` and `trackpadForce`. A full native build and a headset pass for both campaigns are pending.
-
-The native transport port briefly retains a recent stereo cinema pair in The Lost Legacy. The community 1.3 package's separate Pimax OpenXR layer, precision shot post-processing and camera hooks still need a native 1.4 comparison. Cactus can use the existing 1.3 branch and guide as references for those differences.

@@ -69,7 +69,6 @@ sealed class Launcher : Window {
         settings["game_directory"]=WindowsGamePath(FindGame(Convert.ToString(Value("game_directory"))));
         if(!preview)WriteSettings(settings);
         string releaseLabel=releaseTag.StartsWith("BETA-")?"Beta "+releaseTag.Substring(5):releaseTag.StartsWith("FINAL-")?releaseTag.Substring(6):releaseTag;
-        if(releaseTag=="FINAL-1.5")releaseLabel+=" Local";
         Title="KHARVOX THIEF | "+releaseLabel;Width=980;Height=760;MinWidth=860;MinHeight=680;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=bg;Foreground=Brushes.White;FontFamily=new FontFamily("Segoe UI");FontSize=14;
         canvas.Background=bg;canvas.Margin=new Thickness(26);Content=canvas;

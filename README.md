@@ -4,11 +4,11 @@
 
 An OpenXR VR mod for **UNCHARTED: Legacy of Thieves Collection** on Windows. Play **A Thief’s End** and **The Lost Legacy** with stereoscopic rendering, headset tracking and motion controllers, or use **3D Cinema Game** to play on a virtual 3D screen.
 
-## Local 1.5 test release
+## What’s new in 1.5
 
-This branch integrates [Shaak4’s community VR controls](https://github.com/Shaak4/KHARVOX-THIEF) for both campaigns. Choose **Full VR → Movement → Free Climb (experimental)** to try hand traversal, jumping, bar swings, rope climbing, swimming, driving and tall-grass handling. This is off by default. Ledges, collisions and animation still come from the game.
+Version 1.5 integrates [Shaak4’s community VR controls](https://github.com/Shaak4/KHARVOX-THIEF) for both campaigns. Choose **Full VR → Movement → Free Climb (experimental)** to try hand traversal, jumping, bar swings, rope climbing, swimming, driving and tall-grass handling. This is off by default. Ledges, collisions and animation still come from the game.
 
-[Climbing guide](assets/guides/climbing-en.png) · [Driving and controls](assets/guides/driving-combat-en.png) · [Escalada](assets/guides/climbing-es.png) · [Conducción y controles](assets/guides/driving-combat-es.png) · [Integration notes](docs/community-vr-1.4.md)
+[Climbing guide](assets/guides/climbing-en.png) · [Driving and controls](assets/guides/driving-combat-en.png) · [Escalada](assets/guides/climbing-es.png) · [Conducción y controles](assets/guides/driving-combat-es.png) · [Integration notes](docs/community-vr-1.5.md)
 
 For a rollback, finish the game session and open the original 1.4 launcher. The 1.5 launcher reads the previous settings on first use and saves its own changes in `settings-community-1.5.json`. Both versions share session recovery.
 
